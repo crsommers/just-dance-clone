@@ -1,5 +1,4 @@
 import tkinter as tk
-from ultralytics import YOLO
 
 
 #button functions (move to separate files later)
