@@ -50,7 +50,7 @@ canvas.bind("<Configure>", resize_content)
 canvas.bind_all("<MouseWheel>", scroll_with_mousewheel)
 
 #game title
-titleLabel = tk.Label(content_frame, text="Just Dance Clone", font=("Helvetica", 48))
+titleLabel = tk.Label(content_frame, text="Just Dance Clone", font=("Origami Mommy", 48))
 titleLabel.pack(pady=50)
 
 #example message for button click
@@ -60,7 +60,7 @@ messageLabel = tk.Label(content_frame, textvariable=message)
 messageLabel.pack()
 
 #start button
-start_button = tk.Button(content_frame, text="Start", font=("Helvetica", 30), command=lambda: main(message))
+start_button = tk.Button(content_frame, text="Start", font=("Origami Mommy", 30), command=lambda: main(message))
 start_button.pack(pady=30)
 
 #camera preview
@@ -69,11 +69,11 @@ video_display.pack(pady=10)
 video_feed = pe.PoseVideo(video_display)
 
 #settings
-settings_button = tk.Button(content_frame, text="Settings", font=("Helvetica", 30), command=lambda: settings(message))
+settings_button = tk.Button(content_frame, text="Settings", font=("Origami Mommy", 30), command=lambda: settings(message))
 settings_button.pack(pady=30)
 
 #exit
-exit_button = tk.Button(content_frame, text="Exit", font=("Helvetica", 30), command=exit_app)
+exit_button = tk.Button(content_frame, text="Exit", font=("Origami Mommy", 30), command=exit_app)
 exit_button.pack(pady=30)
 root.protocol("WM_DELETE_WINDOW", exit_app)
 root.mainloop()
