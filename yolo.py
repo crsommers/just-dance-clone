@@ -96,7 +96,7 @@ class PoseVideo:
                         cv2.line(frame, points[start], points[end], (255, 0, 0), 2)
         
         height, width = frame.shape[:2]
-        scale = min(480 / width, 360 / height)
+        scale = min(1080 / width, 720 / height)
         frame = cv2.resize(frame, (int(width * scale), int(height * scale)))
         frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         self.photo = ImageTk.PhotoImage(Image.fromarray(frame))
