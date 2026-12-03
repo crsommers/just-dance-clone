@@ -4,36 +4,166 @@ from __future__ import annotations
 
 import json
 import math
+from pathlib import Path
+import time
 import tkinter as tk
-from tkinter import messagebox, simpledialog
+from tkinter import *
 from typing import Any
+import mediapipe_pose as pe
+from pygame import mixer
+import glob
 
-import yolo as pe
+SAVED_DANCES_PATH = Path.cwd()
+
+#global variables and initialization
+global master_volume
+master_volume = 1
 
 
-SAVED_DANCES_PATH = pe.SAVED_DANCES_PATH
+#helper fucntions
+def update_volume(value):
+    global master_volume
+    master_volume = int(value) / 100
+    mixer.music.set_volume(master_volume)
+    
 
+def play_audio(file_path):
+    mixer.music.load(file_path)
+    mixer.music.play()
+    
+    
+def refresh_camera_selection(camera_dropdown, camera_selection):
+    video_feed.stop()
+    available_cameras = video_feed.find_available_cameras()
 
-def main(message: tk.StringVar) -> None:
+    menu = camera_dropdown["menu"]
+    menu.delete(0, "end")
+    if not available_cameras:
+        camera_selection.set("")
+        menu.add_command(label="No cameras available", state="disabled")
+        return
+
+    if camera_selection.get() not in [str(index) for index in available_cameras]:
+        camera_selection.set(str(available_cameras[0]))
+
+    for camera_index in available_cameras:
+        menu.add_command(label=camera_index, command=lambda index=camera_index: camera_selection.set(str(index)))
+
+def find_dances():
+    dance_files = glob.glob("*.json")
+    if not dance_files:
+        return ["none"]
+    return dance_files
+
+def play_dance():
+    pass
+
+#button functions (move to separate files later)
+def start():
+    for widget in root.winfo_children():
+        widget.destroy()
+    
+    dance_label = tk.Label(root, text="Select a Dance", font=("Origami Mommy", 48))
+    dance_label.pack(pady=50)
+    
+    dance_name = tk.StringVar()
+    root_dance_select = tk.OptionMenu(root, dance_name, *find_dances())
+    root_dance_select.pack(pady=20)
+    
+    root_dance_button = tk.Button(root, text="Select Dance", command=play_dance)
+    root_dance_button.pack(pady=20)
+    
+    root_record_button = tk.Button(root, text="Record Dance", command=video_feed.toggle_recording)
+    root_record_button.pack(pady=20)
+    
+    root_back_button = tk.Button(root, text="Back", command=back_to_main)
+    root_back_button.pack(pady=20)
+
+def close_window(window):
+    root.attributes("-disabled", False)
     try:
-        video_feed.start()
-    except RuntimeError as error:
-        message.set(str(error))
-    else:
-        message.set("Video feed started successfully!")
+        window.destroy()
+    except:
+        pass
 
+def back_to_main():
+    for widget in root.winfo_children():
+        widget.destroy()
+    
+    #recreate main window content
+    titleLabel = tk.Label(root, text="Just Dance Clone", font=("Origami Mommy", 48))
+    titleLabel.pack(pady=50)
 
-def settings(message: tk.StringVar) -> None:
-    message.set("Settings button clicked!")
+    messageLabel = tk.Label(root, textvariable=message)
+    messageLabel.pack()
 
+    start_button = tk.Button(root, text="Start", font=("Origami Mommy", 30), command=start)
+    start_button.pack(pady=30)
 
-def exit_app() -> None:
+    video_display = tk.Label(root, text="Camera is off")
+    video_display.pack(pady=10)
+    global video_feed
+    video_feed = pe.PoseVideo(video_display)
+
+    settings_button = tk.Button(root, text="Settings", font=("Origami Mommy", 30), command=settings)
+    settings_button.pack(pady=30)
+
+    exit_button = tk.Button(root, text="Exit", font=("Origami Mommy", 30), command=exit_app)
+    exit_button.pack(pady=30)
+
+def settings():
+    
+    #disables main window and creates settings window
+    root.attributes("-disabled", True)
+    settings_window = tk.Tk()
+    settings_window.title("Settings")
+    settings_window.geometry("800x600")
+    settings_window.protocol("WM_DELETE_WINDOW", lambda:close_window(settings_window))
+
+    #settings window content
+    settings_window.Scale = tk.Scale(settings_window, from_=0, to=100, orient="horizontal", label="Volume", command=update_volume)
+    settings_window.Scale.set(master_volume * 100)
+    settings_window.Scale.pack(pady=20)
+    
+    settings_window.test_audio_button = tk.Button(settings_window, text="Test Audio", command=lambda: play_audio("sample-3s.mp3"))
+    settings_window.test_audio_button.pack(pady=10)
+    
+    settings_window.camera_label = tk.Label(settings_window, text="Select Camera:")
+    settings_window.camera_label.pack(pady=10)
+    
+    available_cameras = video_feed.find_available_cameras()
+    camera_selection = tk.StringVar(
+        value=str(available_cameras[0]) if available_cameras else ""
+    )
+    settings_window.camera_dropdown = tk.OptionMenu(
+        settings_window, camera_selection, *available_cameras
+    )
+    settings_window.camera_dropdown["menu"].config(
+        postcommand=lambda: refresh_camera_selection(
+            settings_window.camera_dropdown, camera_selection
+        )
+    )
+    settings_window.camera_dropdown.pack(pady=10)
+    
+    settings_window.camera_button = tk.Button(
+        settings_window,
+        text="Select",
+        command=lambda: video_feed.select_camera(int(camera_selection.get())),
+        state="normal" if available_cameras else "disabled",
+    )
+    settings_window.camera_button.pack(pady=10)
+    
+    close_button = tk.Button(settings_window, text="Close", command=lambda: close_window(settings_window))
+    close_button.pack(pady=10)
+
+    
+def exit_app():
     video_feed.stop()
     root.destroy()
 
 
 def _valid_person_points(person: Any) -> list[tuple[float, float] | None] | None:
-    """Validate one saved COCO pose before passing it to the drawing code."""
+    """Validate one saved MediaPipe pose before passing it to the drawing code."""
     if not isinstance(person, dict):
         return None
     points = person.get("keypoints")
@@ -90,7 +220,7 @@ def _draw_person(
             joinstyle=tk.ROUND,
         )
 
-    # Add small joint markers. The COCO face landmarks also form a useful
+    # Add small joint markers. The MediaPipe face landmarks also form a useful
     # head outline; no artificial shoulder/elbow angle reconstruction occurs.
     radius = max(2, unit * 0.025)
     for point in pixel_points:
@@ -113,27 +243,26 @@ def play_dance() -> None:
     if not dance_name:
         return
 
-    try:
-        with SAVED_DANCES_PATH.open("r", encoding="utf-8") as file:
-            saved_dances = json.load(file)
-    except FileNotFoundError:
-        messagebox.showerror("Error", "SAVED_DANCES.json was not found.", parent=root)
-        return
-    except (json.JSONDecodeError, OSError) as error:
-        messagebox.showerror("Error", f"Could not read saved dances: {error}", parent=root)
+    if Path(dance_name).name != dance_name:
+        messagebox.showerror("Invalid name", "Enter a dance name, not a file path.", parent=root)
         return
 
-    if not isinstance(saved_dances, dict) or dance_name not in saved_dances:
+    dance_path = pe.SAVED_DANCES_PATH / f"{dance_name}.json"
+    try:
+        with dance_path.open("r", encoding="utf-8") as file:
+            dance = json.load(file)
+    except FileNotFoundError:
         messagebox.showerror("Error", f"Dance '{dance_name}' was not found.", parent=root)
         return
+    except (json.JSONDecodeError, OSError) as error:
+        messagebox.showerror("Error", f"Could not read dance '{dance_name}': {error}", parent=root)
+        return
 
-    dance = saved_dances[dance_name]
     if not isinstance(dance, dict) or dance.get("format") != pe.POSE_FORMAT:
         messagebox.showerror(
             "Recording needs to be redone",
-            "This dance was saved using the old angle-only format. Those angles do not "
-            "contain enough directional information to reproduce raised arms reliably. "
-            "Record the dance again with this updated version.",
+            "This dance was recorded using a different pose format. Record it again "
+            "with the current MediaPipe full-body tracker.",
             parent=root,
         )
         return
@@ -149,7 +278,6 @@ def play_dance() -> None:
             max_people = max(max_people, len(frame["people"]))
 
     playback_window = tk.Toplevel(root)
-    playback_window.title(f"Playing: {dance_name}")
     playback_window.geometry("900x700")
     playback_window.configure(bg="black")
 
@@ -159,11 +287,31 @@ def play_dance() -> None:
     frame_index = 0
     animation_id: str | None = None
     closed = False
+    countdown_end = (
+        time.perf_counter() + pe.PREPARATION_COUNTDOWN_SECONDS
+    )
 
     def animate() -> None:
-        nonlocal frame_index, animation_id
+        nonlocal frame_index, animation_id, countdown_end
         if closed or not playback_window.winfo_exists():
             return
+
+        if countdown_end is not None:
+            remaining = countdown_end - time.perf_counter()
+            if remaining > 0:
+                seconds = math.ceil(remaining)
+                playback_canvas.delete("all")
+                playback_canvas.create_text(
+                    max(1, playback_canvas.winfo_width()) / 2,
+                    max(1, playback_canvas.winfo_height()) / 2,
+                    text=f"Get ready!\nStarting in {seconds}",
+                    fill="white",
+                    font=("Arial", 36),
+                    justify="center",
+                )
+                animation_id = playback_window.after(100, animate)
+                return
+            countdown_end = None
 
         playback_canvas.delete("all")
         frame_data = frames[frame_index]
@@ -239,8 +387,10 @@ def play_dance() -> None:
 # --------------------------------------------------
 
 root = tk.Tk()
+root.attributes("-fullscreen", True)
 root.title("Just Dance Clone")
 root.geometry("1200x900")
+mixer.init()
 
 scroll_frame = tk.Frame(root)
 scroll_frame.pack(fill="both", expand=True)
@@ -285,24 +435,16 @@ message = tk.StringVar(value="Unclicked!")
 message_label = tk.Label(content_frame, textvariable=message)
 message_label.pack()
 
-start_button = tk.Button(
-    content_frame,
-    text="Start",
-    font=("Origami Mommy", 30),
-    command=lambda: main(message),
-)
+#start button
+start_button = tk.Button(content_frame, text="Start", font=("Origami Mommy", 30), command=start)
 start_button.pack(pady=30)
 
 video_display = tk.Label(content_frame, text="Camera is off")
 video_display.pack(pady=10)
 video_feed = pe.PoseVideo(video_display)
 
-settings_button = tk.Button(
-    content_frame,
-    text="Settings",
-    font=("Origami Mommy", 30),
-    command=lambda: settings(message),
-)
+#settings
+settings_button = tk.Button(content_frame, text="Settings", font=("Origami Mommy", 30), command=settings)
 settings_button.pack(pady=30)
 
 exit_button = tk.Button(
