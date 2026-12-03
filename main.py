@@ -480,6 +480,10 @@ def play_dance(
         if playback_started_at is None:
             playback_started_at = time.perf_counter()
         elapsed_ms = int((time.perf_counter() - playback_started_at) * 1000)
+        if audio_file:
+            audio_position_ms = mixer.music.get_pos()
+            if audio_position_ms >= 0:
+                elapsed_ms = audio_position_ms
         if elapsed_ms >= playback_duration_ms:
             playback_canvas.delete("all")
             playback_canvas.create_text(
