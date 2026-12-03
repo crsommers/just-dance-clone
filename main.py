@@ -24,9 +24,10 @@ master_volume = 1.0
 class Score:
     value: int = 0
 
+record_button: tk.Button | None = None
 
 
-#helper fucntions
+#helper functions
 def update_volume(value):
     global master_volume
     master_volume = int(value) / 100
@@ -71,6 +72,8 @@ def select_file():
 
 #button functions (move to separate files later)
 def start():
+    global record_button
+    record_button = None
     video_feed.stop()
     for widget in root.winfo_children():
         widget.destroy()
@@ -99,9 +102,50 @@ def start():
     root_back_button = tk.Button(root, text="Back", command=back_to_main)
     root_back_button.pack(pady=20)
 
+def ask_dance_name() -> str | None:
+    """Prompt the user for a dance name and return it, or None if cancelled."""
+    dance_name = simpledialog.askstring(
+        "Dance Name",
+        "Enter a name for this dance:",
+        parent=root,
+    )
+    if dance_name is None:
+        return None
+    dance_name = dance_name.strip()
+    if not dance_name:
+        messagebox.showerror("Invalid name", "No name entered. The recording was not saved.", parent=root)
+        return None
+    if Path(dance_name).name != dance_name:
+        messagebox.showerror("Invalid name", "Enter a dance name, not a file path.", parent=root)
+        return None
+    return dance_name
+
+
+def toggle_recording_button(audio_file_path) -> None:
+    if record_button is None:
+        return
+
+    if record_button.cget("text") == "Stop Recording":
+        dance_name = ask_dance_name()
+        if dance_name is None:
+            return
+        video_feed.toggle_recording(dance_name)
+        record_button.configure(text="Start Recording")
+        return
+
+    video_feed.toggle_recording()
+    mixer.music.load(audio_file_path)
+    root.after(5000, lambda: mixer.music.play(loops=0))
+    if video_feed.recording_countdown_end is not None:
+        record_button.configure(text="Stop Recording")
+    else:
+        record_button.configure(text="Start Recording")
+
 
 def show_recording_screen(audio_file_path):
     global video_feed
+    global record_button
+    record_button = None
 
     video_feed.stop()
     for widget in root.winfo_children():
@@ -118,15 +162,12 @@ def show_recording_screen(audio_file_path):
         back_to_main()
         return
 
-    video_feed.toggle_recording()
-    mixer.music.load(audio_file_path)
-    root.after(5000, lambda: mixer.music.play(loops=0))
-    
-    tk.Button(
+    record_button = tk.Button(
         root,
-        text="Stop Recording" if not video_feed.recording else "Start Recording",
-        command=video_feed.toggle_recording,
-    ).place(relx=0.5, rely=0.96, anchor="s")
+        text="Start Recording",
+        command=lambda: toggle_recording_button(audio_file_path),
+    )
+    record_button.place(relx=0.5, rely=0.96, anchor="s")
     tk.Button(
         root,
         text="Back",
@@ -143,6 +184,8 @@ def close_window(window):
 
 def back_to_main():
     global video_feed
+    global record_button
+    record_button = None
     video_feed.stop()
     for widget in root.winfo_children():
         widget.destroy()
