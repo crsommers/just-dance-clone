@@ -23,10 +23,15 @@ from PIL import Image, ImageTk
 
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_PATH = BASE_DIR / "pose_landmarker_full.task"
+HAND_MODEL_PATH = BASE_DIR / "hand_landmarker.task"
 SAVED_DANCES_PATH = BASE_DIR / "saved_dances"
 
-POSE_FORMAT = "mediapipe_body_relative_keypoints_v1"
-KEYPOINT_COUNT = 33
+POSE_FORMAT = "mediapipe_body_and_hands_relative_keypoints_v2"
+BODY_KEYPOINT_COUNT = 33
+HAND_KEYPOINT_COUNT = 21
+LEFT_HAND_START = BODY_KEYPOINT_COUNT
+RIGHT_HAND_START = LEFT_HAND_START + HAND_KEYPOINT_COUNT
+KEYPOINT_COUNT = BODY_KEYPOINT_COUNT + 2 * HAND_KEYPOINT_COUNT
 INFERENCE_MAX_WIDTH = 640
 INFERENCE_MAX_HEIGHT = 480
 CAMERA_WIDTH = 640
@@ -46,6 +51,36 @@ CONNECTIONS = tuple(
     (int(connection.start), int(connection.end))
     for connection in mp_vision.PoseLandmarksConnections.POSE_LANDMARKS
 )
+HAND_CONNECTIONS = tuple(
+    (int(connection.start), int(connection.end))
+    for connection in mp_vision.HandLandmarksConnections.HAND_CONNECTIONS
+)
+CONNECTIONS += (
+    (KPTS["left_wrist"], LEFT_HAND_START),
+    *((start + LEFT_HAND_START, end + LEFT_HAND_START) for start, end in HAND_CONNECTIONS),
+    (KPTS["right_wrist"], RIGHT_HAND_START),
+    *((start + RIGHT_HAND_START, end + RIGHT_HAND_START) for start, end in HAND_CONNECTIONS),
+)
+
+
+def _pose_reference(keypoints: np.ndarray) -> tuple[np.ndarray, float] | None:
+    if keypoints.ndim != 2 or keypoints.shape[0] < BODY_KEYPOINT_COUNT or keypoints.shape[1] < 2:
+        return None
+
+    left_shoulder = KPTS["left_shoulder"]
+    right_shoulder = KPTS["right_shoulder"]
+    left_hip = KPTS["left_hip"]
+    right_hip = KPTS["right_hip"]
+    anchor_indices = (left_shoulder, right_shoulder, left_hip, right_hip)
+    if not all(np.all(np.isfinite(keypoints[index, :2])) for index in anchor_indices):
+        return None
+
+    shoulder_midpoint = (keypoints[left_shoulder, :2] + keypoints[right_shoulder, :2]) * 0.5
+    hip_midpoint = (keypoints[left_hip, :2] + keypoints[right_hip, :2]) * 0.5
+    torso_length = float(np.linalg.norm(shoulder_midpoint - hip_midpoint))
+    if not np.isfinite(torso_length) or torso_length < 1e-5:
+        return None
+    return hip_midpoint, torso_length
 
 
 def normalize_keypoints(
@@ -63,12 +98,12 @@ def normalize_keypoints(
     which direction a limb points. Keeping the camera's 2D axes also preserves
     visible torso lean. Translation and uniform image scaling are removed.
 
-    Returns a list of 33 ``[x, y]`` pairs (or ``None`` for low-confidence
-    joints). Returns None for the entire pose if the four torso anchors are
-    not reliable enough to establish a stable origin and scale.
+    Returns 75 entries: 33 body landmarks followed by two 21-landmark hand
+    slots, initially None. Body points with low confidence are also None.
+    Returns None if torso anchors cannot establish a stable origin and scale.
     """
     points = np.asarray(keypoints, dtype=float)
-    if points.ndim != 2 or points.shape[0] < KEYPOINT_COUNT or points.shape[1] < 2:
+    if points.ndim != 2 or points.shape[0] < BODY_KEYPOINT_COUNT or points.shape[1] < 2:
         return None
 
     conf: np.ndarray | None
@@ -95,18 +130,13 @@ def normalize_keypoints(
     if not all(valid(index) for index in anchors):
         return None
 
-    left_shoulder = KPTS["left_shoulder"]
-    right_shoulder = KPTS["right_shoulder"]
-    left_hip = KPTS["left_hip"]
-    right_hip = KPTS["right_hip"]
-    shoulder_midpoint = (points[left_shoulder, :2] + points[right_shoulder, :2]) * 0.5
-    hip_midpoint = (points[left_hip, :2] + points[right_hip, :2]) * 0.5
-    torso_length = float(np.linalg.norm(shoulder_midpoint - hip_midpoint))
-    if not np.isfinite(torso_length) or torso_length < 1e-5:
+    reference = _pose_reference(points)
+    if reference is None:
         return None
+    hip_midpoint, torso_length = reference
 
     normalized: list[list[float] | None] = []
-    for index in range(KEYPOINT_COUNT):
+    for index in range(BODY_KEYPOINT_COUNT):
         if not valid(index):
             normalized.append(None)
             continue
@@ -123,7 +153,84 @@ def normalize_keypoints(
         else:
             normalized.append([round(x, 5), round(y, 5)])
 
+    normalized.extend([None] * (KEYPOINT_COUNT - BODY_KEYPOINT_COUNT))
     return normalized
+
+
+def _attach_hand_landmarks(
+    pose_points: list[list[float] | None],
+    body_keypoints: np.ndarray,
+    body_confidence: np.ndarray,
+    detected_hands: list[list[Any]],
+    frame_width: int,
+    frame_height: int,
+) -> list[tuple[int, np.ndarray]]:
+    """Attach detected hands to the nearest body wrist."""
+    reference = _pose_reference(body_keypoints)
+    if reference is None:
+        return []
+    hip_midpoint, torso_length = reference
+
+    wrist_indices = (KPTS["left_wrist"], KPTS["right_wrist"])
+    candidates: list[tuple[float, np.ndarray]] = []
+    for landmarks in detected_hands:
+        hand_points = np.asarray([
+            (landmark.x * frame_width, landmark.y * frame_height)
+            for landmark in landmarks
+        ])
+        if hand_points.shape != (HAND_KEYPOINT_COUNT, 2):
+            continue
+        if not np.all(np.isfinite(hand_points[0])):
+            continue
+        distances = [
+            float(np.linalg.norm(hand_points[0] - body_keypoints[wrist_index, :2]))
+            for wrist_index in wrist_indices
+            if np.all(np.isfinite(body_keypoints[wrist_index, :2]))
+        ]
+        if not distances:
+            continue
+        candidates.append((min(distances), hand_points))
+
+    assigned: list[tuple[int, np.ndarray]] = []
+    available_sides = {0, 1}
+    for _, hand_points in sorted(candidates, key=lambda candidate: candidate[0]):
+        available_wrist_distances = [
+            (
+                float(np.linalg.norm(hand_points[0] - body_keypoints[wrist_indices[side], :2])),
+                side,
+            )
+            for side in available_sides
+            if np.all(np.isfinite(body_keypoints[wrist_indices[side], :2]))
+        ]
+        if not available_wrist_distances:
+            break
+        wrist_distance, side = min(available_wrist_distances)
+        if wrist_distance > torso_length * 0.75:
+            continue
+
+        hand_start = LEFT_HAND_START if side == 0 else RIGHT_HAND_START
+        wrist_index = wrist_indices[side]
+        for landmark_index, point in enumerate(hand_points):
+            offset = point - hip_midpoint
+            x = float(offset[0] / torso_length)
+            y = float(-offset[1] / torso_length)
+            if (
+                np.all(np.isfinite(point))
+                and np.isfinite(x)
+                and np.isfinite(y)
+                and abs(x) <= MAX_NORMALIZED_COORDINATE
+                and abs(y) <= MAX_NORMALIZED_COORDINATE
+            ):
+                pose_points[hand_start + landmark_index] = [round(x, 5), round(y, 5)]
+
+        if pose_points[hand_start] is not None and pose_points[wrist_index] is None:
+            pose_points[wrist_index] = pose_points[hand_start][:]
+            body_keypoints[wrist_index] = hand_points[0]
+            body_confidence[wrist_index] = 1.0
+        assigned.append((hand_start, hand_points))
+        available_sides.remove(side)
+
+    return assigned
 
 
 def compare_poses(
@@ -164,6 +271,7 @@ class PoseVideo:
         self.after_id: str | None = None
         self.photo: ImageTk.PhotoImage | None = None
         self.pose: Any | None = None
+        self.hand_tracker: Any | None = None
         self.last_timestamp_ms = 0
 
         self.recording = False
@@ -187,32 +295,49 @@ class PoseVideo:
                 f"MediaPipe pose model file not found: {MODEL_PATH.name}. "
                 "Place the model beside main.py and mediapipe_pose.py."
             )
+        if not HAND_MODEL_PATH.is_file():
+            raise RuntimeError(
+                f"MediaPipe hand model file not found: {HAND_MODEL_PATH.name}. "
+                "Place the model beside main.py and mediapipe_pose.py."
+            )
 
-        cap = cv2.VideoCapture(0)
-        if not cap.isOpened():
-            cap.release()
-            raise RuntimeError("Unable to open camera.")
-
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAMERA_WIDTH)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_HEIGHT)
-
+        pose = mp_vision.PoseLandmarker.create_from_options(
+            mp_vision.PoseLandmarkerOptions(
+                base_options=mp.tasks.BaseOptions(model_asset_path=str(MODEL_PATH)),
+                running_mode=mp_vision.RunningMode.VIDEO,
+                num_poses=1,
+                min_pose_detection_confidence=0.5,
+                min_pose_presence_confidence=0.5,
+                min_tracking_confidence=0.5,
+            )
+        )
         try:
-            pose = mp_vision.PoseLandmarker.create_from_options(
-                mp_vision.PoseLandmarkerOptions(
-                    base_options=mp.tasks.BaseOptions(model_asset_path=str(MODEL_PATH)),
+            hand_tracker = mp_vision.HandLandmarker.create_from_options(
+                mp_vision.HandLandmarkerOptions(
+                    base_options=mp.tasks.BaseOptions(model_asset_path=str(HAND_MODEL_PATH)),
                     running_mode=mp_vision.RunningMode.VIDEO,
-                    num_poses=1,
-                    min_pose_detection_confidence=0.5,
-                    min_pose_presence_confidence=0.5,
+                    num_hands=2,
+                    min_hand_detection_confidence=0.5,
+                    min_hand_presence_confidence=0.5,
                     min_tracking_confidence=0.5,
                 )
             )
         except Exception:
-            cap.release()
+            pose.close()
             raise
 
+        cap = cv2.VideoCapture(0)
+        if not cap.isOpened():
+            cap.release()
+            hand_tracker.close()
+            pose.close()
+            raise RuntimeError("Unable to open camera.")
+
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAMERA_WIDTH)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_HEIGHT)
         self.cap = cap
         self.pose = pose
+        self.hand_tracker = hand_tracker
         self.last_timestamp_ms = 0
         self.after_id = self.display.after(0, self._update)
 
@@ -233,6 +358,10 @@ class PoseVideo:
         if self.pose is not None:
             self.pose.close()
             self.pose = None
+
+        if self.hand_tracker is not None:
+            self.hand_tracker.close()
+            self.hand_tracker = None
 
         self.photo = None
         try:
@@ -361,7 +490,7 @@ class PoseVideo:
         return smoothed_people
 
     def _update(self) -> None:
-        if self.cap is None or self.pose is None:
+        if self.cap is None or self.pose is None or self.hand_tracker is None:
             return
 
         ret, camera_frame = self.cap.read()
@@ -391,10 +520,12 @@ class PoseVideo:
             self.last_timestamp_ms + 1,
             int(time.perf_counter() * 1000),
         )
-        results = self.pose.detect_for_video(
-            mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb_frame)),
-            self.last_timestamp_ms,
+        image = mp.Image(
+            image_format=mp.ImageFormat.SRGB,
+            data=np.ascontiguousarray(rgb_frame),
         )
+        results = self.pose.detect_for_video(image, self.last_timestamp_ms)
+        hand_results = self.hand_tracker.detect_for_video(image, self.last_timestamp_ms)
         output = np.zeros_like(camera_frame)
         raw_poses: list[list[list[float] | None]] = []
 
@@ -406,16 +537,32 @@ class PoseVideo:
             confidence = np.asarray([landmark.visibility for landmark in landmarks])
             normalized_pose = normalize_keypoints(keypoints, confidence)
             if normalized_pose is not None:
+                hands = _attach_hand_landmarks(
+                    normalized_pose,
+                    keypoints,
+                    confidence,
+                    hand_results.hand_landmarks,
+                    width,
+                    height,
+                )
                 raw_poses.append(normalized_pose)
 
+                frame_keypoints: list[np.ndarray | None] = [
+                    point.copy() for point in keypoints
+                ] + [None] * (KEYPOINT_COUNT - BODY_KEYPOINT_COUNT)
+                for hand_start, hand_points in hands:
+                    for landmark_index, point in enumerate(hand_points):
+                        frame_keypoints[hand_start + landmark_index] = point
+
                 for start, end in CONNECTIONS:
-                    if (
-                        confidence[start] < CONFIDENCE_THRESHOLD
-                        or confidence[end] < CONFIDENCE_THRESHOLD
-                    ):
+                    if start < BODY_KEYPOINT_COUNT and confidence[start] < CONFIDENCE_THRESHOLD:
                         continue
-                    point_a = keypoints[start]
-                    point_b = keypoints[end]
+                    if end < BODY_KEYPOINT_COUNT and confidence[end] < CONFIDENCE_THRESHOLD:
+                        continue
+                    point_a = frame_keypoints[start]
+                    point_b = frame_keypoints[end]
+                    if point_a is None or point_b is None:
+                        continue
                     if not (np.all(np.isfinite(point_a)) and np.all(np.isfinite(point_b))):
                         continue
                     cv2.line(
