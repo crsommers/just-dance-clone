@@ -9,8 +9,8 @@ import time
 import tkinter as tk
 from tkinter import simpledialog
 from tkinter import messagebox
+from typing import Any
 
-from matplotlib.pylab import Any
 import mediapipe_pose as pe
 from pygame import mixer
 import glob
