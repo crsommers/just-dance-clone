@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import math
+from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 from typing import Any
 
-import yolo as pe
+import mediapipe_pose as pe
 
 
 SAVED_DANCES_PATH = pe.SAVED_DANCES_PATH
@@ -33,7 +34,7 @@ def exit_app() -> None:
 
 
 def _valid_person_points(person: Any) -> list[tuple[float, float] | None] | None:
-    """Validate one saved COCO pose before passing it to the drawing code."""
+    """Validate one saved MediaPipe pose before passing it to the drawing code."""
     if not isinstance(person, dict):
         return None
     points = person.get("keypoints")
@@ -90,7 +91,7 @@ def _draw_person(
             joinstyle=tk.ROUND,
         )
 
-    # Add small joint markers. The COCO face landmarks also form a useful
+    # Add small joint markers. The MediaPipe face landmarks also form a useful
     # head outline; no artificial shoulder/elbow angle reconstruction occurs.
     radius = max(2, unit * 0.025)
     for point in pixel_points:
@@ -113,27 +114,26 @@ def play_dance() -> None:
     if not dance_name:
         return
 
-    try:
-        with SAVED_DANCES_PATH.open("r", encoding="utf-8") as file:
-            saved_dances = json.load(file)
-    except FileNotFoundError:
-        messagebox.showerror("Error", "SAVED_DANCES.json was not found.", parent=root)
-        return
-    except (json.JSONDecodeError, OSError) as error:
-        messagebox.showerror("Error", f"Could not read saved dances: {error}", parent=root)
+    if Path(dance_name).name != dance_name:
+        messagebox.showerror("Invalid name", "Enter a dance name, not a file path.", parent=root)
         return
 
-    if not isinstance(saved_dances, dict) or dance_name not in saved_dances:
+    dance_path = SAVED_DANCES_PATH / f"{dance_name}.json"
+    try:
+        with dance_path.open("r", encoding="utf-8") as file:
+            dance = json.load(file)
+    except FileNotFoundError:
         messagebox.showerror("Error", f"Dance '{dance_name}' was not found.", parent=root)
         return
+    except (json.JSONDecodeError, OSError) as error:
+        messagebox.showerror("Error", f"Could not read dance '{dance_name}': {error}", parent=root)
+        return
 
-    dance = saved_dances[dance_name]
     if not isinstance(dance, dict) or dance.get("format") != pe.POSE_FORMAT:
         messagebox.showerror(
             "Recording needs to be redone",
-            "This dance was saved using the old angle-only format. Those angles do not "
-            "contain enough directional information to reproduce raised arms reliably. "
-            "Record the dance again with this updated version.",
+            "This dance was recorded using a different pose format. Record it again "
+            "with the current MediaPipe full-body tracker.",
             parent=root,
         )
         return
