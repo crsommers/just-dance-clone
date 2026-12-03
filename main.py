@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 import time
 import tkinter as tk
-from tkinter import simpledialog, messagebox
+from tkinter import simpledialog, messagebox, filedialog
 from typing import Any
 import mediapipe_pose as pe
 from pygame import mixer
@@ -17,7 +17,13 @@ SAVED_DANCES_PATH = Path.cwd()
 
 #global variables and initialization
 global master_volume
-master_volume = 1
+master_volume = 1.0
+
+
+
+class Score:
+    value: int = 0
+
 
 
 #helper fucntions
@@ -55,8 +61,13 @@ def find_dances():
         return ["none"]
     return dance_files
 
-def play_dance():
-    pass
+def select_file():
+    file_path = filedialog.askopenfilename(
+        title="Select a file",
+        initialdir="/",
+        filetypes=(("Text files", "*.txt"), ("All files", "*.*"))
+    )
+    return file_path
 
 #button functions (move to separate files later)
 def start():
@@ -71,13 +82,17 @@ def start():
     root_dance_select = tk.OptionMenu(root, dance_name, *find_dances())
     root_dance_select.pack(pady=20)
     
-    root_dance_button = tk.Button(root, text="Select Dance", command=play_dance)
+    audio_file_path = tk.StringVar()
+    select_audio_file_button = tk.Button(root, text="Select Audio File", command=lambda: audio_file_path.set(select_file()))
+    select_audio_file_button.pack(pady=20)
+    
+    root_dance_button = tk.Button(root, text="Select Dance", command=lambda: play_dance(audio_file_path.get()))
     root_dance_button.pack(pady=20)
     
     root_record_button = tk.Button(
         root,
         text="Record Dance",
-        command=show_recording_screen,
+        command=lambda: show_recording_screen(audio_file_path.get()),
     )
     root_record_button.pack(pady=20)
     
@@ -85,7 +100,7 @@ def start():
     root_back_button.pack(pady=20)
 
 
-def show_recording_screen():
+def show_recording_screen(audio_file_path):
     global video_feed
 
     video_feed.stop()
@@ -104,6 +119,9 @@ def show_recording_screen():
         return
 
     video_feed.toggle_recording()
+    mixer.music.load(audio_file_path)
+    root.after(5000, lambda: mixer.music.play(loops=0))
+    
     tk.Button(
         root,
         text="Stop Recording" if not video_feed.recording else "Start Recording",
@@ -271,7 +289,7 @@ def _draw_person(
         )
 
 
-def play_dance() -> None:
+def play_dance(audio_file: str) -> None:
     """Prompt for a saved dance and replay its recorded body-relative pose."""
     dance_name = simpledialog.askstring(
         "Play Dance",
@@ -328,7 +346,11 @@ def play_dance() -> None:
     countdown_end = (
         time.perf_counter() + pe.PREPARATION_COUNTDOWN_SECONDS
     )
-
+    score = Score()
+    
+    mixer.music.load(audio_file)
+    
+    
     def animate() -> None:
         nonlocal frame_index, animation_id, countdown_end
         if closed or not playback_window.winfo_exists():
@@ -349,7 +371,9 @@ def play_dance() -> None:
                 )
                 animation_id = playback_window.after(100, animate)
                 return
+        
             countdown_end = None
+            mixer.music.play()
 
         playback_canvas.delete("all")
         frame_data = frames[frame_index]
@@ -429,6 +453,7 @@ root.attributes("-fullscreen", True)
 root.title("Just Dance Clone")
 root.geometry("1200x900")
 mixer.init()
+mixer.music.set_volume(master_volume)
 
 scroll_frame = tk.Frame(root)
 scroll_frame.pack(fill="both", expand=True)
@@ -462,9 +487,6 @@ content_frame.bind("<Configure>", update_scroll_region)
 canvas.bind("<Configure>", resize_content)
 canvas.bind_all("<MouseWheel>", scroll_with_mousewheel)
 
-# Middle-click plays a dance; right-click starts/stops recording.
-root.bind_all("<Button-2>", lambda event: play_dance())
-root.bind_all("<Button-3>", lambda event: video_feed.toggle_recording())
 
 title_label = tk.Label(content_frame, text="Just Dance Clone", font=("Origami Mommy", 48))
 title_label.pack(pady=50)
