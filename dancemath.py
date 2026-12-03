@@ -1,6 +1,7 @@
 import json
 from math import log
 
+
 def lerp(a, b, t):
     """Linearly interpolate between a and b by t."""
     return a + (b - a) * t
@@ -13,6 +14,7 @@ def smoothstep(edge0, edge1, x):
     """Perform smoothstep interpolation between edge0 and edge1."""
     t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0)
     return t * t * (3.0 - 2.0 * t)
+
 
 class Dance:
     SCORE_NORM_FACTOR = log(5.5)
@@ -28,7 +30,6 @@ class Dance:
         self.frames: list[dict] = []
         self.absolute_fames: list[dict] = []
         self.frames_lerped_by_ms: list[dict] = []
-
 
         total_time_passed = 0
         for frame in raw_frames:
@@ -56,8 +57,7 @@ class Dance:
                     next_frame = self.absolute_fames[j]
                     break
 
-            if current_frame is None or next_frame is None:
-                continue
+            if current_frame is None or next_frame is None:  continue
 
             # Calculate the interpolation factor (t) based on the time within the current frame
             frame_duration = next_frame['duration'] - current_frame['duration']
@@ -109,10 +109,8 @@ class Dance:
     @staticmethod
     def get_dance_score_from_error(error: float, difficulty: float) -> float:
         """Convert an error value to a dance score based on difficulty. Output ranges between -0.25 and 1.0."""
-        if error < 0:
-            raise ValueError("Error must be non-negative.")
-        if difficulty <= 0:
-            raise ValueError("Difficulty must be positive.")
+        if error < 0:        raise ValueError("Error must be non-negative.")
+        if difficulty <= 0:  raise ValueError("Difficulty must be positive.")
 
         # Example scoring function: score decreases with error and increases with difficulty
         score = max(-.25, log(6.5 - difficulty - abs(error))) / __class__.SCORE_NORM_FACTOR
