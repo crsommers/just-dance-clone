@@ -60,6 +60,7 @@ def play_dance():
 
 #button functions (move to separate files later)
 def start():
+    video_feed.stop()
     for widget in root.winfo_children():
         widget.destroy()
     
@@ -73,11 +74,47 @@ def start():
     root_dance_button = tk.Button(root, text="Select Dance", command=play_dance)
     root_dance_button.pack(pady=20)
     
-    root_record_button = tk.Button(root, text="Record Dance", command=video_feed.toggle_recording)
+    root_record_button = tk.Button(
+        root,
+        text="Record Dance",
+        command=show_recording_screen,
+    )
     root_record_button.pack(pady=20)
     
     root_back_button = tk.Button(root, text="Back", command=back_to_main)
     root_back_button.pack(pady=20)
+
+
+def show_recording_screen():
+    global video_feed
+
+    video_feed.stop()
+    for widget in root.winfo_children():
+        widget.destroy()
+
+    video_display = tk.Label(root, background="black", anchor="center")
+    video_display.pack(fill="both", expand=True)
+    video_feed = pe.PoseVideo(video_display)
+
+    try:
+        video_feed.start()
+    except RuntimeError as error:
+        messagebox.showerror("Unable to start camera", str(error), parent=root)
+        back_to_main()
+        return
+
+    video_feed.toggle_recording()
+    tk.Button(
+        root,
+        text="Stop Recording" if not video_feed.recording else "Start Recording",
+        command=video_feed.toggle_recording,
+    ).place(relx=0.5, rely=0.96, anchor="s")
+    tk.Button(
+        root,
+        text="Back",
+        command=back_to_main,
+    ).place(relx=0.02, rely=0.02, anchor="nw")
+
 
 def close_window(window):
     root.attributes("-disabled", False)
@@ -87,6 +124,8 @@ def close_window(window):
         pass
 
 def back_to_main():
+    global video_feed
+    video_feed.stop()
     for widget in root.winfo_children():
         widget.destroy()
     
@@ -102,7 +141,6 @@ def back_to_main():
 
     video_display = tk.Label(root, text="Camera is off")
     video_display.pack(pady=10)
-    global video_feed
     video_feed = pe.PoseVideo(video_display)
 
     settings_button = tk.Button(root, text="Settings", font=("Origami Mommy", 30), command=settings)
@@ -440,7 +478,6 @@ start_button = tk.Button(content_frame, text="Start", font=("Origami Mommy", 30)
 start_button.pack(pady=30)
 
 video_display = tk.Label(content_frame, text="Camera is off")
-video_display.pack(pady=10)
 video_feed = pe.PoseVideo(video_display)
 
 #settings
