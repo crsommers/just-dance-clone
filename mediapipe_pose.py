@@ -369,6 +369,22 @@ class PoseVideo:
         except Exception:
             pass
 
+    def find_available_cameras(self):
+            available_indices = []
+            max_to_test = 3
+            for index in range(max_to_test):
+                cap = cv2.VideoCapture(index)
+                if cap.isOpened():
+                    ret, _ = cap.read()
+                    if ret:
+                        available_indices.append(index)
+                    cap.release()        
+            return available_indices
+        
+    def select_camera(self, camera_index):
+        self.stop()
+        self.cap = cv2.VideoCapture(camera_index)
+    
     def toggle_recording(self) -> None:
         """Start/stop recording; called by Tkinter's right-click binding."""
         if self.cap is None:
