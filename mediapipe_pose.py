@@ -677,7 +677,11 @@ class PoseVideo:
                 "duration_ms": duration_ms,
             })
 
-        scale = min(1080 / width, 720 / height)
+        display_width = self.display.winfo_width()
+        display_height = self.display.winfo_height()
+        if display_width <= 1 or display_height <= 1:
+            display_width, display_height = 1080, 720
+        scale = min(display_width / width, display_height / height)
         output = cv2.resize(
             output,
             (max(1, int(width * scale)), max(1, int(height * scale))),
