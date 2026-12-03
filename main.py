@@ -69,7 +69,7 @@ def select_file():
     )
     return file_path
 
-#button functions (move to separate files later)
+#button functions
 def start():
     global record_button
     record_button = None
@@ -77,34 +77,57 @@ def start():
     for widget in root.winfo_children():
         widget.destroy()
     
-    dance_label = tk.Label(root, text="Select a Dance", font=("Origami Mommy", 48))
-    dance_label.pack(pady=50)
+    control_font = ("Helvetica", 30)
+    dance_label = tk.Label(root, text="Select a Dance", font=("Helvetica", 56))
+    dance_label.pack(pady=30)
     
     dance_names = find_dances()
     dance_name = tk.StringVar(value=dance_names[0])
     root_dance_select = tk.OptionMenu(root, dance_name, *dance_names)
-    root_dance_select.pack(pady=20)
+    root_dance_select.configure(font=control_font, padx=24, pady=12)
+    root_dance_select["menu"].configure(font=control_font)
+    root_dance_select.pack(pady=12)
     
     audio_file_path = tk.StringVar()
-    select_audio_file_button = tk.Button(root, text="Select Audio File", command=lambda: audio_file_path.set(select_file()))
-    select_audio_file_button.pack(pady=20)
+    select_audio_file_button = tk.Button(
+        root,
+        text="Select Audio File",
+        font=control_font,
+        padx=24,
+        pady=12,
+        command=lambda: audio_file_path.set(select_file()),
+    )
+    select_audio_file_button.pack(pady=12)
     
     root_dance_button = tk.Button(
         root,
         text="Select Dance",
+        font=control_font,
+        padx=24,
+        pady=12,
         command=lambda: play_dance(audio_file_path.get(), dance_name.get()),
     )
-    root_dance_button.pack(pady=20)
+    root_dance_button.pack(pady=12)
     
     root_record_button = tk.Button(
         root,
         text="Record Dance",
+        font=control_font,
+        padx=24,
+        pady=12,
         command=lambda: show_recording_screen(audio_file_path.get()),
     )
-    root_record_button.pack(pady=20)
+    root_record_button.pack(pady=12)
     
-    root_back_button = tk.Button(root, text="Back", command=back_to_main)
-    root_back_button.pack(pady=20)
+    root_back_button = tk.Button(
+        root,
+        text="Back",
+        font=control_font,
+        padx=24,
+        pady=12,
+        command=back_to_main,
+    )
+    root_back_button.pack(pady=12)
 
 def ask_dance_name() -> str | None:
     """Prompt the user for a dance name and return it, or None if cancelled."""
@@ -198,23 +221,23 @@ def back_to_main():
         widget.destroy()
     
     #recreate main window content
-    titleLabel = tk.Label(root, text="Just Dance Clone", font=("Origami Mommy", 48))
+    titleLabel = tk.Label(root, text="Just Dance Clone", font=("Helvetica", 48))
     titleLabel.pack(pady=50)
 
     messageLabel = tk.Label(root, textvariable=message)
     messageLabel.pack()
 
-    start_button = tk.Button(root, text="Start", font=("Origami Mommy", 30), command=start)
+    start_button = tk.Button(root, text="Start", font=("Helvetica", 30), command=start)
     start_button.pack(pady=30)
 
     video_display = tk.Label(root, text="Camera is off")
     video_display.pack(pady=10)
     video_feed = pe.PoseVideo(video_display)
 
-    settings_button = tk.Button(root, text="Settings", font=("Origami Mommy", 30), command=settings)
+    settings_button = tk.Button(root, text="Settings", font=("Helvetica", 30), command=settings)
     settings_button.pack(pady=30)
 
-    exit_button = tk.Button(root, text="Exit", font=("Origami Mommy", 30), command=exit_app)
+    exit_button = tk.Button(root, text="Exit", font=("Helvetica", 30), command=exit_app)
     exit_button.pack(pady=30)
 
 def settings():
@@ -659,7 +682,7 @@ canvas.bind("<Configure>", resize_content)
 canvas.bind_all("<MouseWheel>", scroll_with_mousewheel)
 
 
-title_label = tk.Label(content_frame, text="Just Dance Clone", font=("Origami Mommy", 48))
+title_label = tk.Label(content_frame, text="Just Dance Clone", font=("Helvetica", 48))
 title_label.pack(pady=50)
 
 message = tk.StringVar(value="Unclicked!")
@@ -667,20 +690,20 @@ message_label = tk.Label(content_frame, textvariable=message)
 message_label.pack()
 
 #start button
-start_button = tk.Button(content_frame, text="Start", font=("Origami Mommy", 30), command=start)
+start_button = tk.Button(content_frame, text="Start", font=("Helvetica", 30), command=start)
 start_button.pack(pady=30)
 
 video_display = tk.Label(content_frame, text="Camera is off")
 video_feed = pe.PoseVideo(video_display)
 
 #settings
-settings_button = tk.Button(content_frame, text="Settings", font=("Origami Mommy", 30), command=settings)
+settings_button = tk.Button(content_frame, text="Settings", font=("Helvetica", 30), command=settings)
 settings_button.pack(pady=30)
 
 exit_button = tk.Button(
     content_frame,
     text="Exit",
-    font=("Origami Mommy", 30),
+    font=("Helvetica", 30),
     command=exit_app,
 )
 exit_button.pack(pady=30)
