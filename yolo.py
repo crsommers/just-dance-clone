@@ -22,7 +22,7 @@ from PIL import Image, ImageTk
 
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_PATH = BASE_DIR / "yolo26n-pose.pt"
-SAVED_DANCES_PATH = BASE_DIR / "SAVED_DANCES.json"
+SAVED_DANCES_PATH = BASE_DIR / "saved_dances"
 
 POSE_FORMAT = "body_relative_keypoints_v2"
 KEYPOINT_COUNT = 17
@@ -280,21 +280,11 @@ class PoseVideo:
             return
 
         try:
+            os.makedirs(SAVED_DANCES_PATH, exist_ok=True)
             with self.save_lock:
-                if SAVED_DANCES_PATH.exists():
-                    with SAVED_DANCES_PATH.open("r", encoding="utf-8") as file:
-                        saved_dances = json.load(file)
-                    if not isinstance(saved_dances, dict):
-                        raise ValueError("SAVED_DANCES.json must contain a JSON object.")
-                else:
-                    saved_dances = {}
-
-                saved_dances[name] = dance
-                temporary_path = SAVED_DANCES_PATH.with_suffix(".json.tmp")
-                with temporary_path.open("w", encoding="utf-8") as file:
-                    json.dump(saved_dances, file, indent=2)
-                os.replace(temporary_path, SAVED_DANCES_PATH)
-
+                dance_path = SAVED_DANCES_PATH / f"{name}.json"
+                with dance_path.open("w", encoding="utf-8") as file:
+                    json.dump(dance, file, indent=2)
             print(f"Dance '{name}' saved successfully ({len(dance['frames'])} frames).")
         except (OSError, json.JSONDecodeError, ValueError) as error:
             print(f"Could not save dance: {error}")
