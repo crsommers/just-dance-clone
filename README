@@ -22,11 +22,13 @@ Controls
 --------
 1. Click Start to open the camera.
 2. Right-click inside the application to start recording.
-3. Right-click again to stop. Enter the dance name in the terminal where
-   main.py was launched. The dance is saved as
+3. Right-click again to stop (or cancel during the countdown). Enter the dance
+   name in the terminal where main.py was launched. The dance is saved as
    saved_dances/<dance_name>.json.
 4. Middle-click (press the scroll wheel) inside the application to select and
    play a saved dance. The camera does not need to be running for playback.
+
+Recording also has a visible five-second countdown before capture begins.
 
 Recording format
 ----------------
@@ -47,4 +49,4 @@ MediaPipe body and hand landmarks.
 Validation
 ----------
 Run the synthetic tests without a camera or model weights:
-       python test_pose_math.py
+       python -m unittest test_pose_math

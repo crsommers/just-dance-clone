@@ -9,6 +9,7 @@ camera translation and uniform scale.
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 import time
@@ -37,6 +38,7 @@ INFERENCE_MAX_HEIGHT = 480
 CAMERA_WIDTH = 640
 CAMERA_HEIGHT = 480
 CONFIDENCE_THRESHOLD = 0.30
+PREPARATION_COUNTDOWN_SECONDS = 5
 SMOOTHING_ALPHA = 0.70
 MAX_MISSING_POINT_FRAMES = 2
 MAX_HAND_MISSING_FRAMES = 8
@@ -273,6 +275,7 @@ class PoseVideo:
         self.last_pose_reference: tuple[np.ndarray, float] | None = None
 
         self.recording = False
+        self.recording_countdown_end: float | None = None
         self.awaiting_name = False
         self.new_dance: dict[str, Any] = {"format": POSE_FORMAT, "frames": []}
         self.last_record_time: float | None = None
@@ -343,6 +346,7 @@ class PoseVideo:
     def stop(self) -> None:
         """Stop updates and release the camera safely."""
         self.recording = False
+        self.recording_countdown_end = None
         if self.after_id is not None:
             try:
                 self.display.after_cancel(self.after_id)
@@ -381,14 +385,25 @@ class PoseVideo:
             print("Finish naming the previous recording before starting another.")
             return
 
+        if self.recording_countdown_end is not None:
+            self.recording_countdown_end = None
+            print("\nRecording countdown cancelled.")
+            return
+
         if not self.recording:
-            self.recording = True
+            self.recording_countdown_end = (
+                time.perf_counter() + PREPARATION_COUNTDOWN_SECONDS
+            )
             self.new_dance = {"format": POSE_FORMAT, "frames": []}
             self.last_record_time = None
             self._smooth_state = []
             self._last_smoothed_people = []
             self._missing_people_frames = 0
-            print("\nRecording started. Right-click again to stop.")
+            print(
+                f"\nGet ready. Recording starts in "
+                f"{PREPARATION_COUNTDOWN_SECONDS} seconds. "
+                "Right-click again to cancel."
+            )
             return
 
         self.recording = False
@@ -603,6 +618,34 @@ class PoseVideo:
                     (255, 255, 255),
                     2,
                 )
+
+        if self.recording_countdown_end is not None:
+            remaining = self.recording_countdown_end - time.perf_counter()
+            if remaining <= 0:
+                self.recording_countdown_end = None
+                self.recording = True
+                self.last_record_time = None
+                print("\nRecording started. Right-click again to stop.")
+            else:
+                output = cv2.putText(
+                    output,
+                    f"{math.ceil(remaining)}",
+                    # Keep centered despite font size changes.
+                    (width // 2 - 20, height // 2 + 10),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    3,
+                    (0, 255, 50),
+                    2,
+                    cv2.LINE_AA,
+                )
+                output = cv2.circle(
+                    output,
+                    (width // 2 + 8, height // 2 - 20),
+                    60,
+                    (0, 255, 50),
+                    2,
+                )
+                output = cv2.flip(output, 1)
 
         if self.recording:
             now = time.perf_counter()

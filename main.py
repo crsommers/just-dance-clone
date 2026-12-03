@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+import time
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 from typing import Any
@@ -149,7 +150,6 @@ def play_dance() -> None:
             max_people = max(max_people, len(frame["people"]))
 
     playback_window = tk.Toplevel(root)
-    playback_window.title(f"Playing: {dance_name}")
     playback_window.geometry("900x700")
     playback_window.configure(bg="black")
 
@@ -159,11 +159,31 @@ def play_dance() -> None:
     frame_index = 0
     animation_id: str | None = None
     closed = False
+    countdown_end = (
+        time.perf_counter() + pe.PREPARATION_COUNTDOWN_SECONDS
+    )
 
     def animate() -> None:
-        nonlocal frame_index, animation_id
+        nonlocal frame_index, animation_id, countdown_end
         if closed or not playback_window.winfo_exists():
             return
+
+        if countdown_end is not None:
+            remaining = countdown_end - time.perf_counter()
+            if remaining > 0:
+                seconds = math.ceil(remaining)
+                playback_canvas.delete("all")
+                playback_canvas.create_text(
+                    max(1, playback_canvas.winfo_width()) / 2,
+                    max(1, playback_canvas.winfo_height()) / 2,
+                    text=f"Get ready!\nStarting in {seconds}",
+                    fill="white",
+                    font=("Arial", 36),
+                    justify="center",
+                )
+                animation_id = playback_window.after(100, animate)
+                return
+            countdown_end = None
 
         playback_canvas.delete("all")
         frame_data = frames[frame_index]
