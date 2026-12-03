@@ -30,9 +30,11 @@ Recording format
 ----------------
 MediaPipe Pose tracks one person with 33 body landmarks, including face, hands,
 and feet. The Full model improves landmark detail while video mode reuses
-tracking between frames. Camera input is capped at 640x480 and large frames are
-downscaled before inference to reduce latency. Coordinates are relative to the
-hip midpoint and divided by the shoulder-midpoint-to-hip-midpoint distance.
+tracking between frames. The main app uses MediaPipe's Tasks API for landmark
+indices and skeleton connections, avoiding the legacy `mp.solutions` namespace.
+Camera input is capped at 640x480 and large frames are downscaled before
+inference to reduce latency. Coordinates are relative to the hip midpoint and
+divided by the shoulder-midpoint-to-hip-midpoint distance.
 This preserves limb direction and visible torso lean while removing camera
 translation and uniform scale. A light temporal filter reduces landmark jitter
 and holds a joint briefly through short tracking interruptions.
