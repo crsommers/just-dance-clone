@@ -6,6 +6,7 @@ These tests do not require a camera or the MediaPipe model file.
 
 import math
 import unittest
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -176,13 +177,50 @@ class PoseMathTests(unittest.TestCase):
 
     def test_pose_contains_full_body_landmarks(self) -> None:
         assert self.raised is not None
-        self.assertEqual(len(self.raised), 33)
+        self.assertEqual(len(self.raised), pose_tracker.KEYPOINT_COUNT)
         self.assertIsNotNone(
             self.raised[pose_tracker.KPTS["left_heel"]]
         )
         self.assertIsNotNone(
             self.raised[pose_tracker.KPTS["right_foot_index"]]
         )
+        self.assertIsNone(self.raised[pose_tracker.LEFT_HAND_START])
+        self.assertIsNone(self.raised[pose_tracker.RIGHT_HAND_START])
+
+    def test_detected_hands_attach_to_nearest_body_wrists(self) -> None:
+        width, height = 500, 700
+        body_points = synthetic_pose(arms_up=True)
+        body_confidence = np.ones(pose_tracker.BODY_KEYPOINT_COUNT)
+        pose_points = pose_tracker.normalize_keypoints(body_points, body_confidence)
+        assert pose_points is not None
+
+        def make_hand(wrist_x: float, wrist_y: float) -> list[SimpleNamespace]:
+            return [
+                SimpleNamespace(
+                    x=(wrist_x + index % 5) / width,
+                    y=(wrist_y + index // 5) / height,
+                )
+                for index in range(pose_tracker.HAND_KEYPOINT_COUNT)
+            ]
+
+        attached = pose_tracker._attach_hand_landmarks(
+            pose_points,
+            body_points.copy(),
+            body_confidence.copy(),
+            [
+                make_hand(345, 65),
+                make_hand(155, 65),
+            ],
+            width,
+            height,
+        )
+
+        self.assertEqual(
+            {hand_start for hand_start, _ in attached},
+            {pose_tracker.LEFT_HAND_START, pose_tracker.RIGHT_HAND_START},
+        )
+        self.assertIsNotNone(pose_points[pose_tracker.LEFT_HAND_START + 8])
+        self.assertIsNotNone(pose_points[pose_tracker.RIGHT_HAND_START + 8])
 
 
 if __name__ == "__main__":

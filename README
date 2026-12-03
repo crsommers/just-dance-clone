@@ -3,13 +3,15 @@ JUST DANCE CLONE - BODY-RELATIVE RECORDING UPDATE
 Files
 -----
 main.py             Tkinter interface and pose playback
-mediapipe_pose.py   Camera capture, MediaPipe full-body pose detection, recording
+mediapipe_pose.py   Camera capture, body and hand tracking, recording
 pose_landmarker_full.task  MediaPipe full-body model
+hand_landmarker.task       MediaPipe hand model
 test_pose_math.py   Synthetic tests for pose normalization and smoothing
 
 Setup
 -----
-1. Keep main.py, mediapipe_pose.py, and pose_landmarker_full.task in the same folder.
+1. Keep main.py, mediapipe_pose.py, pose_landmarker_full.task, and
+   hand_landmarker.task in the same folder.
 2. Install the Python packages if needed:
        pip install mediapipe pillow numpy
    Tkinter is included with most standard Windows Python installations.
@@ -28,21 +30,18 @@ Controls
 
 Recording format
 ----------------
-MediaPipe Pose tracks one person with 33 body landmarks, including face, hands,
-and feet. The Full model improves landmark detail while video mode reuses
-tracking between frames. The main app uses MediaPipe's Tasks API for landmark
-indices and skeleton connections, avoiding the legacy `mp.solutions` namespace.
-Camera input is capped at 640x480 and large frames are downscaled before
-inference to reduce latency. Coordinates are relative to the hip midpoint and
-divided by the shoulder-midpoint-to-hip-midpoint distance.
-This preserves limb direction and visible torso lean while removing camera
-translation and uniform scale. A light temporal filter reduces landmark jitter
-and holds a joint briefly through short tracking interruptions.
+MediaPipe Pose tracks one person with 33 body landmarks. A separate hand
+landmarker finds up to two hands and attaches each 21-point hand skeleton to
+the nearest body wrist. The combined 75 landmarks are shown live, recorded, and
+replayed together. Both trackers use video mode to reuse tracking between
+frames. The main app uses MediaPipe's Tasks API for landmark indices and
+skeleton connections, avoiding the legacy `mp.solutions` namespace. Camera
+input is capped at 640x480 to reduce latency. Body and hand coordinates share
+the hip-centered, torso-normalized coordinate system; a light temporal filter
+reduces jitter and holds joints briefly through short tracking interruptions.
 
-IMPORTANT: dances saved with the old angle-only format must be recorded again.
-Unsigned 0-180 degree joint angles do not contain enough information to
-reconstruct the direction of every limb. The updated program displays an error
-instead of silently playing those old recordings inaccurately.
+Recordings from earlier pose formats must be recorded again to include
+MediaPipe body and hand landmarks.
 
 Validation
 ----------
