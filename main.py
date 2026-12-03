@@ -20,8 +20,22 @@ def play_audio(file_path):
     mixer.music.play()
     
     
-def refresh_camera_selection():
-    pass    
+def refresh_camera_selection(camera_dropdown, camera_selection):
+    video_feed.stop()
+    available_cameras = video_feed.find_available_cameras()
+
+    menu = camera_dropdown["menu"]
+    menu.delete(0, "end")
+    if not available_cameras:
+        camera_selection.set("")
+        menu.add_command(label="No cameras available", state="disabled")
+        return
+
+    if camera_selection.get() not in [str(index) for index in available_cameras]:
+        camera_selection.set(str(available_cameras[0]))
+
+    for camera_index in available_cameras:
+        menu.add_command(label=camera_index, command=lambda index=camera_index: camera_selection.set(str(index)))
 
 def find_dances():
     dance_files = glob.glob("*.json")
@@ -102,14 +116,27 @@ def settings():
     settings_window.camera_label = tk.Label(settings_window, text="Select Camera:")
     settings_window.camera_label.pack(pady=10)
     
-    settings_window.camera_dropdown = tk.OptionMenu(settings_window, tk.StringVar(), *video_feed.find_available_cameras())
+    available_cameras = video_feed.find_available_cameras()
+    camera_selection = tk.StringVar(
+        value=str(available_cameras[0]) if available_cameras else ""
+    )
+    settings_window.camera_dropdown = tk.OptionMenu(
+        settings_window, camera_selection, *available_cameras
+    )
+    settings_window.camera_dropdown["menu"].config(
+        postcommand=lambda: refresh_camera_selection(
+            settings_window.camera_dropdown, camera_selection
+        )
+    )
     settings_window.camera_dropdown.pack(pady=10)
     
-    settings_window.camera_button = tk.Button(settings_window, text="Select", command=lambda: video_feed.select_camera(int(settings_window.camera_dropdown.cget("text"))))
+    settings_window.camera_button = tk.Button(
+        settings_window,
+        text="Select",
+        command=lambda: video_feed.select_camera(int(camera_selection.get())),
+        state="normal" if available_cameras else "disabled",
+    )
     settings_window.camera_button.pack(pady=10)
-    
-    settings_window.find_cameras_button = tk.Button(settings_window, text="Refresh Camera List", command=refresh_camera_selection)
-    settings_window.find_cameras_button.pack(pady=10)
     
     close_button = tk.Button(settings_window, text="Close", command=lambda: close_window(settings_window))
     close_button.pack(pady=10)
