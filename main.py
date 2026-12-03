@@ -35,10 +35,10 @@ def settings():
     
     #disables main window and creates settings window
     root.attributes("-disabled", True)
-    settings_window = tk.Toplevel(root)
+    settings_window = tk.Tk()
     settings_window.title("Settings")
     settings_window.geometry("800x600")
-    root.protocol("WM_DELETE_WINDOW", close_window(settings_window))
+    settings_window.protocol("WM_DELETE_WINDOW", lambda:close_window(settings_window))
 
     #settings window content
     settings_window.Scale = tk.Scale(settings_window, from_=0, to=100, orient="horizontal", label="Volume", command=update_volume)
