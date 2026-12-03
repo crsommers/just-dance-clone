@@ -6,9 +6,13 @@ import json
 import math
 from pathlib import Path
 import tkinter as tk
+from tkinter import *
+from typing import Any
 import mediapipe_pose as pe
 from pygame import mixer
 import glob
+
+SAVED_DANCES_PATH = Path.cwd()
 
 #global variables and initialization
 global master_volume
@@ -67,6 +71,9 @@ def start():
     
     root_dance_button = tk.Button(root, text="Select Dance", command=play_dance)
     root_dance_button.pack(pady=20)
+    
+    root_record_button = tk.Button(root, text="Record Dance", command=video_feed.toggle_recording)
+    root_record_button.pack(pady=20)
     
     root_back_button = tk.Button(root, text="Back", command=back_to_main)
     root_back_button.pack(pady=20)
