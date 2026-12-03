@@ -1,6 +1,7 @@
 import tkinter as tk
 import cv2
 import yolo as pe
+from pygame import mixer
 
 #global variables and initialization
 global master_volume
@@ -11,6 +12,8 @@ master_volume = 1
 def update_volume(value):
     global master_volume
     master_volume = int(value) / 100
+    mixer.music.set_volume(master_volume)
+    
     
 def refresh_camera_selection():
     pass    
@@ -31,6 +34,10 @@ def close_window(window):
     except:
         pass
 
+def play_audio(file_path):
+    mixer.music.load(file_path)
+    mixer.music.play()
+
 def settings():
     
     #disables main window and creates settings window
@@ -44,13 +51,22 @@ def settings():
     settings_window.Scale = tk.Scale(settings_window, from_=0, to=100, orient="horizontal", label="Volume", command=update_volume)
     settings_window.Scale.set(master_volume * 100)
     settings_window.Scale.pack(pady=20)
+    
+    settings_window.test_audio_button = tk.Button(settings_window, text="Test Audio", command=lambda: play_audio("sample-3s.mp3"))
+    settings_window.test_audio_button.pack(pady=10)
+    
     settings_window.camera_label = tk.Label(settings_window, text="Select Camera:")
     settings_window.camera_label.pack(pady=10)
+    
     settings_window.camera_dropdown = tk.OptionMenu(settings_window, tk.StringVar(), *video_feed.find_available_cameras())
     settings_window.camera_dropdown.pack(pady=10)
+    
     settings_window.camera_button = tk.Button(settings_window, text="Select", command=lambda: video_feed.select_camera(int(settings_window.camera_dropdown.cget("text"))))
     settings_window.camera_button.pack(pady=10)
+    
     settings_window.find_cameras_button = tk.Button(settings_window, text="Refresh Camera List", command=refresh_camera_selection)
+    settings_window.find_cameras_button.pack(pady=10)
+    
     close_button = tk.Button(settings_window, text="Close", command=lambda: close_window(settings_window))
     close_button.pack(pady=10)
 
@@ -66,6 +82,7 @@ root = tk.Tk()
 root.attributes("-fullscreen", True)
 root.title("Just Dance Clone")
 root.geometry("1200x900")
+mixer.init()
 
 scroll_frame = tk.Frame(root)
 scroll_frame.pack(fill="both", expand=True)
