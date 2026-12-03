@@ -39,6 +39,8 @@ CAMERA_HEIGHT = 480
 CONFIDENCE_THRESHOLD = 0.30
 SMOOTHING_ALPHA = 0.70
 MAX_MISSING_POINT_FRAMES = 2
+MAX_HAND_MISSING_FRAMES = 8
+HAND_WRIST_ASSOCIATION_RADIUS = 1.25
 MAX_NORMALIZED_COORDINATE = 4.5
 
 mp_vision = mp.tasks.vision
@@ -164,7 +166,7 @@ def _attach_hand_landmarks(
     detected_hands: list[list[Any]],
     frame_width: int,
     frame_height: int,
-) -> list[tuple[int, np.ndarray]]:
+) -> None:
     """Attach detected hands to the nearest body wrist."""
     reference = _pose_reference(body_keypoints)
     if reference is None:
@@ -191,7 +193,6 @@ def _attach_hand_landmarks(
             continue
         candidates.append((min(distances), hand_points))
 
-    assigned: list[tuple[int, np.ndarray]] = []
     available_sides = {0, 1}
     for _, hand_points in sorted(candidates, key=lambda candidate: candidate[0]):
         available_wrist_distances = [
@@ -205,7 +206,7 @@ def _attach_hand_landmarks(
         if not available_wrist_distances:
             break
         wrist_distance, side = min(available_wrist_distances)
-        if wrist_distance > torso_length * 0.75:
+        if wrist_distance > torso_length * HAND_WRIST_ASSOCIATION_RADIUS:
             continue
 
         hand_start = LEFT_HAND_START if side == 0 else RIGHT_HAND_START
@@ -227,11 +228,7 @@ def _attach_hand_landmarks(
             pose_points[wrist_index] = pose_points[hand_start][:]
             body_keypoints[wrist_index] = hand_points[0]
             body_confidence[wrist_index] = 1.0
-        assigned.append((hand_start, hand_points))
         available_sides.remove(side)
-
-    return assigned
-
 
 def compare_poses(
     target: list[list[float] | None],
@@ -273,6 +270,7 @@ class PoseVideo:
         self.pose: Any | None = None
         self.hand_tracker: Any | None = None
         self.last_timestamp_ms = 0
+        self.last_pose_reference: tuple[np.ndarray, float] | None = None
 
         self.recording = False
         self.awaiting_name = False
@@ -317,9 +315,9 @@ class PoseVideo:
                     base_options=mp.tasks.BaseOptions(model_asset_path=str(HAND_MODEL_PATH)),
                     running_mode=mp_vision.RunningMode.VIDEO,
                     num_hands=2,
-                    min_hand_detection_confidence=0.5,
-                    min_hand_presence_confidence=0.5,
-                    min_tracking_confidence=0.5,
+                        min_hand_detection_confidence=0.35,
+                        min_hand_presence_confidence=0.35,
+                        min_tracking_confidence=0.35,
                 )
             )
         except Exception:
@@ -339,6 +337,7 @@ class PoseVideo:
         self.pose = pose
         self.hand_tracker = hand_tracker
         self.last_timestamp_ms = 0
+        self.last_pose_reference = None
         self.after_id = self.display.after(0, self._update)
 
     def stop(self) -> None:
@@ -362,6 +361,7 @@ class PoseVideo:
         if self.hand_tracker is not None:
             self.hand_tracker.close()
             self.hand_tracker = None
+        self.last_pose_reference = None
 
         self.photo = None
         try:
@@ -473,8 +473,29 @@ class PoseVideo:
                     missing_counts.append(0)
                 else:
                     missed = previous_missing[joint_index] + 1
-                    if previous is not None and missed <= MAX_MISSING_POINT_FRAMES:
-                        current_points.append(previous[:])
+                    max_missing = (
+                        MAX_HAND_MISSING_FRAMES
+                        if joint_index >= BODY_KEYPOINT_COUNT
+                        else MAX_MISSING_POINT_FRAMES
+                    )
+                    if previous is not None and missed <= max_missing:
+                        held_point = previous[:]
+                        if joint_index >= LEFT_HAND_START:
+                            wrist_index = (
+                                KPTS["left_wrist"]
+                                if joint_index < RIGHT_HAND_START
+                                else KPTS["right_wrist"]
+                            )
+                            previous_wrist = previous_points[wrist_index]
+                            current_wrist = current_points[wrist_index]
+                            if previous_wrist is not None and current_wrist is not None:
+                                held_point = [
+                                    held_point[axis]
+                                    + current_wrist[axis]
+                                    - previous_wrist[axis]
+                                    for axis in range(2)
+                                ]
+                        current_points.append(held_point)
                     else:
                         current_points.append(None)
                     missing_counts.append(missed)
@@ -525,9 +546,9 @@ class PoseVideo:
             data=np.ascontiguousarray(rgb_frame),
         )
         results = self.pose.detect_for_video(image, self.last_timestamp_ms)
-        hand_results = self.hand_tracker.detect_for_video(image, self.last_timestamp_ms)
         output = np.zeros_like(camera_frame)
         raw_poses: list[list[list[float] | None]] = []
+        pose_reference = None
 
         if results.pose_landmarks:
             landmarks = results.pose_landmarks[0]
@@ -535,9 +556,14 @@ class PoseVideo:
                 (landmark.x * width, landmark.y * height) for landmark in landmarks
             ])
             confidence = np.asarray([landmark.visibility for landmark in landmarks])
+            pose_reference = _pose_reference(keypoints)
             normalized_pose = normalize_keypoints(keypoints, confidence)
             if normalized_pose is not None:
-                hands = _attach_hand_landmarks(
+                hand_results = self.hand_tracker.detect_for_video(
+                    image,
+                    self.last_timestamp_ms,
+                )
+                _attach_hand_landmarks(
                     normalized_pose,
                     keypoints,
                     confidence,
@@ -547,33 +573,36 @@ class PoseVideo:
                 )
                 raw_poses.append(normalized_pose)
 
-                frame_keypoints: list[np.ndarray | None] = [
-                    point.copy() for point in keypoints
-                ] + [None] * (KEYPOINT_COUNT - BODY_KEYPOINT_COUNT)
-                for hand_start, hand_points in hands:
-                    for landmark_index, point in enumerate(hand_points):
-                        frame_keypoints[hand_start + landmark_index] = point
-
-                for start, end in CONNECTIONS:
-                    if start < BODY_KEYPOINT_COUNT and confidence[start] < CONFIDENCE_THRESHOLD:
-                        continue
-                    if end < BODY_KEYPOINT_COUNT and confidence[end] < CONFIDENCE_THRESHOLD:
-                        continue
-                    point_a = frame_keypoints[start]
-                    point_b = frame_keypoints[end]
-                    if point_a is None or point_b is None:
-                        continue
-                    if not (np.all(np.isfinite(point_a)) and np.all(np.isfinite(point_b))):
-                        continue
-                    cv2.line(
-                        output,
-                        tuple(np.rint(point_a).astype(int)),
-                        tuple(np.rint(point_b).astype(int)),
-                        (255, 255, 255),
-                        2,
-                    )
+        if pose_reference is not None:
+            self.last_pose_reference = pose_reference
 
         frame_people = self._smooth_people(raw_poses)
+        if frame_people and self.last_pose_reference is not None:
+            hip_midpoint, torso_length = self.last_pose_reference
+            smoothed_points = frame_people[0]
+            frame_keypoints = [
+                None
+                if point is None
+                else np.asarray([
+                    hip_midpoint[0] + point[0] * torso_length,
+                    hip_midpoint[1] - point[1] * torso_length,
+                ])
+                for point in smoothed_points
+            ]
+            for start, end in CONNECTIONS:
+                point_a = frame_keypoints[start]
+                point_b = frame_keypoints[end]
+                if point_a is None or point_b is None:
+                    continue
+                if not (np.all(np.isfinite(point_a)) and np.all(np.isfinite(point_b))):
+                    continue
+                cv2.line(
+                    output,
+                    tuple(np.rint(point_a).astype(int)),
+                    tuple(np.rint(point_b).astype(int)),
+                    (255, 255, 255),
+                    2,
+                )
 
         if self.recording:
             now = time.perf_counter()
