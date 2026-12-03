@@ -1,7 +1,7 @@
 import tkinter as tk
-import cv2
 import yolo as pe
 from pygame import mixer
+import glob
 
 #global variables and initialization
 global master_volume
@@ -14,18 +14,41 @@ def update_volume(value):
     master_volume = int(value) / 100
     mixer.music.set_volume(master_volume)
     
+
+def play_audio(file_path):
+    mixer.music.load(file_path)
+    mixer.music.play()
+    
     
 def refresh_camera_selection():
     pass    
 
+def find_dances():
+    dance_files = glob.glob("*.json")
+    if not dance_files:
+        return ["none"]
+    return dance_files
+
+def play_dance():
+    pass
+
 #button functions (move to separate files later)
-def start(message):
-    try:
-        video_feed.start()
-    except RuntimeError as error:
-        message.set(str(error))
-    else:
-        message.set("Button clicked!\nVideo feed started successfully.")
+def start():
+    for widget in root.winfo_children():
+        widget.destroy()
+    
+    dance_label = tk.Label(root, text="Select a Dance", font=("Origami Mommy", 48))
+    dance_label.pack(pady=50)
+    
+    dance_name = tk.StringVar()
+    root_dance_select = tk.OptionMenu(root, dance_name, *find_dances())
+    root_dance_select.pack(pady=20)
+    
+    root_dance_button = tk.Button(root, text="Select Dance", command=play_dance)
+    root_dance_button.pack(pady=20)
+    
+    root_back_button = tk.Button(root, text="Back", command=back_to_main)
+    root_back_button.pack(pady=20)
 
 def close_window(window):
     root.attributes("-disabled", False)
@@ -34,9 +57,30 @@ def close_window(window):
     except:
         pass
 
-def play_audio(file_path):
-    mixer.music.load(file_path)
-    mixer.music.play()
+def back_to_main():
+    for widget in root.winfo_children():
+        widget.destroy()
+    
+    #recreate main window content
+    titleLabel = tk.Label(root, text="Just Dance Clone", font=("Origami Mommy", 48))
+    titleLabel.pack(pady=50)
+
+    messageLabel = tk.Label(root, textvariable=message)
+    messageLabel.pack()
+
+    start_button = tk.Button(root, text="Start", font=("Origami Mommy", 30), command=start)
+    start_button.pack(pady=30)
+
+    video_display = tk.Label(root, text="Camera is off")
+    video_display.pack(pady=10)
+    global video_feed
+    video_feed = pe.PoseVideo(video_display)
+
+    settings_button = tk.Button(root, text="Settings", font=("Origami Mommy", 30), command=settings)
+    settings_button.pack(pady=30)
+
+    exit_button = tk.Button(root, text="Exit", font=("Origami Mommy", 30), command=exit_app)
+    exit_button.pack(pady=30)
 
 def settings():
     
@@ -120,7 +164,7 @@ messageLabel = tk.Label(content_frame, textvariable=message)
 messageLabel.pack()
 
 #start button
-start_button = tk.Button(content_frame, text="Start", font=("Origami Mommy", 30), command=lambda: start(message))
+start_button = tk.Button(content_frame, text="Start", font=("Origami Mommy", 30), command=start)
 start_button.pack(pady=30)
 
 #camera preview
