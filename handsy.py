@@ -1,12 +1,22 @@
 import cv2
 import mediapipe as mp
 import time
-#mp hands and drawing utils
-mp_hands = mp.solutions.hands
-mp_drawing = mp.solutions.drawing_utils
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+HAND_MODEL_PATH = BASE_DIR / "hand_landmarker.task"
+mp_vision = mp.tasks.vision
+HAND_CONNECTIONS = tuple(
+    (int(connection.start), int(connection.end))
+    for connection in mp_vision.HandLandmarksConnections.HAND_CONNECTIONS
+)
 
 #main function to capture video and process hand landmarks
 def main():
+    if not HAND_MODEL_PATH.is_file():
+        print(f"Could not find hand model: {HAND_MODEL_PATH}")
+        return
+
     cap = None
     for camera_index in (0, 1, 2):
         candidate = cv2.VideoCapture(camera_index)
@@ -24,11 +34,18 @@ def main():
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
 
 #process video frames and detect hand landmarks
-    with mp_hands.Hands(
-        max_num_hands=2,
-        min_detection_confidence=0.7,
-        min_tracking_confidence=0.7,
-    ) as hands:
+    hand_tracker = mp_vision.HandLandmarker.create_from_options(
+        mp_vision.HandLandmarkerOptions(
+            base_options=mp.tasks.BaseOptions(model_asset_path=str(HAND_MODEL_PATH)),
+            running_mode=mp_vision.RunningMode.VIDEO,
+            num_hands=2,
+            min_hand_detection_confidence=0.7,
+            min_hand_presence_confidence=0.7,
+            min_tracking_confidence=0.7,
+        )
+    )
+    timestamp_ms = 0
+    try:
         while True:
             attempt = 0
             success, img = cap.read()
@@ -45,18 +62,27 @@ def main():
             img = cv2.flip(img, 1)
             h, w, c = img.shape
             rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-            results = hands.process(rgb)
+            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+            timestamp_ms += 33
+            results = hand_tracker.detect_for_video(mp_image, timestamp_ms)
 
-            if results.multi_hand_landmarks:
-                for hand_landmarks in results.multi_hand_landmarks:
-                    mp_drawing.draw_landmarks(img, hand_landmarks, mp_hands.HAND_CONNECTIONS)
+            if results.hand_landmarks:
+                for hand_landmarks in results.hand_landmarks:
+                    points = [
+                        (int(landmark.x * w), int(landmark.y * h))
+                        for landmark in hand_landmarks
+                    ]
+                    for start, end in HAND_CONNECTIONS:
+                        cv2.line(img, points[start], points[end], (0, 255, 0), 2)
+                    for point in points:
+                        cv2.circle(img, point, 3, (0, 0, 255), -1)
                     #get the coordinates of the fingertips and label them on the image
                     finger_tips = {
-                        "Thumb": hand_landmarks.landmark[4],
-                        "Index": hand_landmarks.landmark[8],
-                        "Middle": hand_landmarks.landmark[12],
-                        "Ring": hand_landmarks.landmark[16],
-                        "Pinky": hand_landmarks.landmark[20]
+                        "Thumb": hand_landmarks[4],
+                        "Index": hand_landmarks[8],
+                        "Middle": hand_landmarks[12],
+                        "Ring": hand_landmarks[16],
+                        "Pinky": hand_landmarks[20],
                     }
                     #label the fingertips on the image
                     for name, landmark in finger_tips.items():
@@ -67,7 +93,8 @@ def main():
             cv2.imshow("Image", img)
             if cv2.waitKey(1) & 0xFF == ord('q'):
                 break
-
+    finally:
+        hand_tracker.close()
         cap.release()
         cv2.destroyAllWindows()
 

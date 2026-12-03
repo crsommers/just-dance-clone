@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 import time
 import tkinter as tk
-from tkinter import *
+from tkinter import simpledialog, messagebox
 from typing import Any
 import mediapipe_pose as pe
 from pygame import mixer
