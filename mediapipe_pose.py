@@ -14,7 +14,7 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import cv2
 import mediapipe as mp
@@ -389,14 +389,17 @@ class PoseVideo:
         self.stop()
         self.cap = cv2.VideoCapture(camera_index)
     
-    def toggle_recording(self) -> None:
+    def ask_recording(self) -> bool:
+        return self.recording
+
+    def toggle_recording(self, dance_name: Optional[str] = None) -> None:
         """Start/stop recording; called by Tkinter's right-click binding."""
         if self.cap is None:
             print("Start the camera before recording.")
             return
-        self._toggle_recording()
+        self._toggle_recording(dance_name)
 
-    def _toggle_recording(self) -> None:
+    def _toggle_recording(self, dance_name: Optional[str] = None) -> None:
         if self.awaiting_name:
             print("Finish naming the previous recording before starting another.")
             return
@@ -431,30 +434,31 @@ class PoseVideo:
         }
         threading.Thread(
             target=self._prompt_and_save,
-            args=(dance_snapshot,),
+            args=(dance_snapshot, dance_name),
             daemon=True,
         ).start()
 
-    def _prompt_and_save(self, dance: dict[str, Any]) -> None:
-        try:
-            name = input("Enter a name for this dance: ").strip()
-        except (EOFError, OSError):
-            print("Could not read a dance name. The recording was not saved.")
+    def _prompt_and_save(
+        self,
+        dance: dict[str, Any],
+        dance_name: Optional[str],
+    ) -> None:
+        if not dance_name:
+            print("No name entered. The recording was not saved.")
             self.awaiting_name = False
             return
-
-        if not name:
-            print("No name entered. The recording was not saved.")
+        if Path(dance_name).name != dance_name or dance_name in {".", ".."}:
+            print("Invalid dance name. The recording was not saved.")
             self.awaiting_name = False
             return
 
         try:
             os.makedirs(SAVED_DANCES_PATH, exist_ok=True)
             with self.save_lock:
-                dance_path = SAVED_DANCES_PATH / f"{name}.json"
+                dance_path = SAVED_DANCES_PATH / f"{dance_name}.json"
                 with dance_path.open("w", encoding="utf-8") as file:
                     json.dump(dance, file, indent=2)
-            print(f"Dance '{name}' saved successfully ({len(dance['frames'])} frames).")
+            print(f"Dance '{dance_name}' saved successfully ({len(dance['frames'])} frames).")
         except (OSError, json.JSONDecodeError, ValueError) as error:
             print(f"Could not save dance: {error}")
         finally:
