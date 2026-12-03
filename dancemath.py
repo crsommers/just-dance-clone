@@ -1,4 +1,6 @@
 import json
+import math
+from bisect import bisect_right
 from math import log
 
 
@@ -6,9 +8,11 @@ def lerp(a, b, t):
     """Linearly interpolate between a and b by t."""
     return a + (b - a) * t
 
+
 def clamp(value, min_value, max_value):
     """Clamp value between min_value and max_value."""
     return max(min_value, min(value, max_value))
+
 
 def smoothstep(edge0, edge1, x):
     """Perform smoothstep interpolation between edge0 and edge1."""
@@ -19,99 +23,116 @@ def smoothstep(edge0, edge1, x):
 class Dance:
     SCORE_NORM_FACTOR = log(5.5)
 
-    def __init__(self, name: str = ''):
+    def __init__(self, name: str = '', dance_data: dict | None = None):
         self.name = name
 
-        with open(f'dances/{name}.json', 'r') as file:
-            json_obj = json.load(file)[name]
+        if dance_data is None:
+            with open(f'dances/{name}.json', 'r', encoding='utf-8') as file:
+                json_obj = json.load(file)[name]
+        else:
+            json_obj = dance_data
 
         raw_frames = json_obj.get('frames', [])
+        if not isinstance(raw_frames, list) or not raw_frames:
+            raise ValueError(f"Dance '{name}' contains no frames.")
 
-        self.frames: list[dict] = []
+        # self.frames: list[dict] = []
         self.absolute_fames: list[dict] = []
-        self.frames_lerped_by_ms: list[dict] = []
-
+        self.frame_end_times: list[int] = []
         total_time_passed = 0
-        for frame in raw_frames:
+        for frame_index, frame in enumerate(raw_frames):
+            if not isinstance(frame, dict):
+                raise ValueError(f"Frame {frame_index + 1} in dance '{name}' is malformed.")
             people = frame.get('people', [])
-
-            if not people:
+            if not isinstance(people, list) or not people:
                 raise ValueError(f"Couldn't get person 1 in dance '{name}'")
 
-            total_time_passed += frame['duration_ms']
-            self.frames.append({
-                'keypoints': people[0]['keypoints'],
-                'duration': frame['duration_ms']
-            })
+            duration = frame.get('duration_ms')
+            if (
+                not isinstance(duration, (int, float))
+                or isinstance(duration, bool)
+                or not math.isfinite(duration)
+                or duration <= 0
+            ):
+                raise ValueError(f"Frame {frame_index + 1} in dance '{name}' has an invalid duration.")
+            keypoints = people[0].get('keypoints') if isinstance(people[0], dict) else None
+            if not isinstance(keypoints, list) or not keypoints:
+                raise ValueError(f"Frame {frame_index + 1} in dance '{name}' has no keypoints.")
+
+            total_time_passed += int(duration)
+            # self.frames.append({'keypoints': keypoints, 'duration': int(duration)})
             self.absolute_fames.append({
-                'keypoints': people[0]['keypoints'],
-                'duration': total_time_passed
+                'keypoints': keypoints,
+                'duration': total_time_passed,
             })
-        for i in range(total_time_passed):
-            # Find the current frame and the next frame based on the time
-            current_frame = None
-            next_frame = None
-            for j in range(len(self.absolute_fames)):
-                if self.absolute_fames[j]['duration'] > i:
-                    current_frame = self.absolute_fames[j - 1] if j > 0 else self.absolute_fames[0]
-                    next_frame = self.absolute_fames[j]
-                    break
+            self.frame_end_times.append(total_time_passed)
 
-            if current_frame is None or next_frame is None:  continue
-
-            # Calculate the interpolation factor (t) based on the time within the current frame
-            frame_duration = next_frame['duration'] - current_frame['duration']
-            time_into_frame = i - current_frame['duration']
-            t = time_into_frame / frame_duration if frame_duration > 0 else 0
-
-            # Interpolate keypoints between the current and next frames
-            interpolated_keypoints = []
-            for k in range(len(current_frame['keypoints'])):
-                x1, y1, c1 = current_frame['keypoints'][k]
-                x2, y2, c2 = next_frame['keypoints'][k]
-
-                x_interp = lerp(x1, x2, t)
-                y_interp = lerp(y1, y2, t)
-                c_interp = lerp(c1, c2, t)
-
-                interpolated_keypoints.append([x_interp, y_interp, c_interp])
-
-            self.frames_lerped_by_ms.append({
-                'keypoints': interpolated_keypoints,
-                'duration': 1  # Each entry represents 1 ms
-            })
-            
-            ### TODO: write generated dance to a LERPED_DANCE.json
-            with open(f'dances/{name}_LERPED.json', 'w') as f:
-                json.dump({name: {'frames': self.frames_lerped_by_ms}}, f, indent=4)
-
-        # Total dance duration in milliseconds
         self.duration = total_time_passed
 
-        def difference_at_time(self, time: int, other_pose: list[dict]) -> float:
-            """Calculate the difference between this dance and another pose at a specific time."""
-            if time < 0 or time >= self.duration:
-                raise ValueError("Time is out of bounds for the dance duration.")
+    @staticmethod
+    def _xy(point: object) -> tuple[float, float] | None:
+        if not isinstance(point, (list, tuple)) or len(point) < 2:
+            return None
+        x, y = point[0], point[1]
+        if (
+            not isinstance(x, (int, float))
+            or isinstance(x, bool)
+            or not isinstance(y, (int, float))
+            or isinstance(y, bool)
+            or not math.isfinite(x)
+            or not math.isfinite(y)
+        ):
+            return None
+        return float(x), float(y)
 
-            # Get the keypoints for this dance at the specified time
-            current_frame = self.frames_lerped_by_ms[time]
-            current_keypoints = current_frame['keypoints']
+    def difference_at_time(
+        self, time: int, other_pose: list[list[float] | None]
+    ) -> float | None:
+        """Return the mean landmark distance from a pose at the given dance time."""
+        if time < 0 or time >= self.duration:
+            raise ValueError("Time is out of bounds for the dance duration.")
 
-            # Calculate the difference between the current keypoints and the other pose
-            total_difference = 0.0
-            for kp1, kp2 in zip(current_keypoints, other_pose):
-                x1, y1, c1 = kp1
-                x2, y2, c2 = kp2
-                total_difference += ((x1 - x2) ** 2 + (y1 - y2) ** 2) ** 0.5  # Euclidean distance
+        frame_index = bisect_right(self.frame_end_times, time)
+        current_keypoints = self.absolute_fames[frame_index]['keypoints']
+        if frame_index > 0:
+            previous_frame = self.absolute_fames[frame_index - 1]
+            current_frame = self.absolute_fames[frame_index]
+            elapsed = time - previous_frame['duration']
+            frame_duration = current_frame['duration'] - previous_frame['duration']
+            t = elapsed / frame_duration
+            interpolated_keypoints = []
+            for previous, current in zip(previous_frame['keypoints'], current_keypoints):
+                previous_xy = self._xy(previous)
+                current_xy = self._xy(current)
+                if previous_xy is None or current_xy is None:
+                    interpolated_keypoints.append(None)
+                else:
+                    interpolated_keypoints.append([
+                        lerp(previous_xy[0], current_xy[0], t),
+                        lerp(previous_xy[1], current_xy[1], t),
+                    ])
+            current_keypoints = interpolated_keypoints
 
-            return total_difference
+        distances = []
+        for target_point, actual_point in zip(current_keypoints, other_pose):
+            target_xy = self._xy(target_point)
+            actual_xy = self._xy(actual_point)
+            if target_xy is not None and actual_xy is not None:
+                distances.append(
+                    math.hypot(target_xy[0] - actual_xy[0], target_xy[1] - actual_xy[1])
+                )
+        if not distances:
+            return None
+        return sum(distances) / len(distances)
 
     @staticmethod
     def get_dance_score_from_error(error: float, difficulty: float) -> float:
-        """Convert an error value to a dance score based on difficulty. Output ranges between -0.25 and 1.0."""
-        if error < 0:        raise ValueError("Error must be non-negative.")
-        if difficulty <= 0:  raise ValueError("Difficulty must be positive.")
+        """Convert an error value to a dance score between -0.25 and 1.0."""
+        if error < 0:
+            raise ValueError("Error must be non-negative.")
+        if difficulty <= 0:
+            raise ValueError("Difficulty must be positive.")
 
-        # Example scoring function: score decreases with error and increases with difficulty
-        score = max(-.25, log(6.5 - difficulty - error)) / __class__.SCORE_NORM_FACTOR
-        return score
+        score_floor = 5.5 ** -0.25
+        score = log(max(score_floor, 6.5 - difficulty - error)) / Dance.SCORE_NORM_FACTOR
+        return min(1.0, max(-0.25, score))

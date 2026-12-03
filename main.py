@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from bisect import bisect_right
 from pathlib import Path
 import time
 import tkinter as tk
@@ -12,6 +13,7 @@ from typing import Any
 import mediapipe_pose as pe
 from pygame import mixer
 import glob
+import dancemath as dm
 
 SAVED_DANCES_PATH = Path.cwd()
 
@@ -371,6 +373,16 @@ def play_dance(audio_file: str) -> None:
         messagebox.showerror("Error", "This dance contains no frames.", parent=root)
         return
 
+    try:
+        target_dance = dm.Dance(dance_name)
+    except (FileNotFoundError, OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
+        messagebox.showerror(
+            "Unable to load target dance",
+            f"Could not load '{dance_name}' from the dances folder: {error}",
+            parent=root,
+        )
+        return
+
     max_people = 1
     for frame in frames:
         if isinstance(frame, dict) and isinstance(frame.get("people"), list):
@@ -383,19 +395,34 @@ def play_dance(audio_file: str) -> None:
     playback_canvas = tk.Canvas(playback_window, bg="black", highlightthickness=0)
     playback_canvas.pack(fill="both", expand=True)
 
-    frame_index = 0
+    frame_durations: list[int] = []
+    frame_end_times: list[int] = []
+    playback_duration_ms = 0
+    for frame_data in frames:
+        duration_ms = frame_data.get("duration_ms", 33) if isinstance(frame_data, dict) else 33
+        if not isinstance(duration_ms, (int, float)) or not math.isfinite(duration_ms):
+            duration_ms = 33
+        duration_ms = max(10, min(1000, int(duration_ms)))
+        frame_durations.append(duration_ms)
+        playback_duration_ms += duration_ms
+        frame_end_times.append(playback_duration_ms)
+
     animation_id: str | None = None
     closed = False
     countdown_end = (
         time.perf_counter() + pe.PREPARATION_COUNTDOWN_SECONDS
     )
     score = Score()
+    score_total = 0.0
+    scored_frames = 0
+    playback_started_at: float | None = None
     
     mixer.music.load(audio_file)
     
     
     def animate() -> None:
-        nonlocal frame_index, animation_id, countdown_end
+        nonlocal animation_id, countdown_end
+        nonlocal playback_started_at, score_total, scored_frames
         if closed or not playback_window.winfo_exists():
             return
 
@@ -417,8 +444,15 @@ def play_dance(audio_file: str) -> None:
         
             countdown_end = None
             mixer.music.play()
+            playback_started_at = time.perf_counter()
 
         playback_canvas.delete("all")
+        elapsed_ms = int((time.perf_counter() - playback_started_at) * 1000)
+        playback_time = elapsed_ms % playback_duration_ms
+        frame_index = bisect_right(frame_end_times, playback_time)
+        frame_index = min(frame_index, len(frames) - 1)
+        frame_start = frame_end_times[frame_index] - frame_durations[frame_index]
+        frame_progress = (playback_time - frame_start) / frame_durations[frame_index]
         frame_data = frames[frame_index]
         if not isinstance(frame_data, dict):
             messagebox.showerror(
@@ -432,6 +466,10 @@ def play_dance(audio_file: str) -> None:
         people = frame_data.get("people", [])
         if not isinstance(people, list):
             people = []
+        next_frame = frames[(frame_index + 1) % len(frames)]
+        next_people = next_frame.get("people", []) if isinstance(next_frame, dict) else []
+        if not isinstance(next_people, list):
+            next_people = []
 
         canvas_width = max(1, playback_canvas.winfo_width())
         canvas_height = max(1, playback_canvas.winfo_height())
@@ -446,6 +484,27 @@ def play_dance(audio_file: str) -> None:
             points = _valid_person_points(person)
             if points is None:
                 continue
+            next_person = next_people[person_index] if person_index < len(next_people) else None
+            next_points = _valid_person_points(next_person)
+            if next_points is not None:
+                points = [
+                    (
+                        current[0] + (following[0] - current[0]) * frame_progress,
+                        current[1] + (following[1] - current[1]) * frame_progress,
+                    )
+                    if current is not None and following is not None
+                    else current
+                    for current, following in zip(points, next_points)
+                ]
+            if playback_started_at is not None:
+                if elapsed_ms < target_dance.duration:
+                    error = target_dance.difference_at_time(elapsed_ms, points)
+                    if error is not None:
+                        score_total += dm.Dance.get_dance_score_from_error(error, difficulty=1.0)
+                        scored_frames += 1
+                        score.value = round(
+                            max(0.0, min(1.0, score_total / scored_frames)) * 100
+                        )
             _draw_person(
                 playback_canvas,
                 points,
@@ -464,12 +523,16 @@ def play_dance(audio_file: str) -> None:
                 font=("Arial", 18),
             )
 
-        frame_index = (frame_index + 1) % len(frames)
-        duration_ms = frame_data.get("duration_ms", 33)
-        if not isinstance(duration_ms, (int, float)) or not math.isfinite(duration_ms):
-            duration_ms = 33
-        duration_ms = max(10, min(1000, int(duration_ms)))
-        animation_id = playback_window.after(duration_ms, animate)
+        playback_canvas.create_text(
+            20,
+            20,
+            text=f"Score: {score.value}%",
+            fill="white",
+            font=("Arial", 20, "bold"),
+            anchor="nw",
+        )
+
+        animation_id = playback_window.after(33, animate)
 
     def close_playback() -> None:
         nonlocal animation_id, closed
@@ -483,6 +546,8 @@ def play_dance(audio_file: str) -> None:
         if playback_window.winfo_exists():
             playback_window.destroy()
 
+    print("Score: ", score.value)
+    
     playback_window.protocol("WM_DELETE_WINDOW", close_playback)
     animation_id = playback_window.after(0, animate)
 
