@@ -113,5 +113,5 @@ class Dance:
         if difficulty <= 0:  raise ValueError("Difficulty must be positive.")
 
         # Example scoring function: score decreases with error and increases with difficulty
-        score = max(-.25, log(6.5 - difficulty - abs(error))) / __class__.SCORE_NORM_FACTOR
+        score = max(-.25, log(6.5 - difficulty - error)) / __class__.SCORE_NORM_FACTOR
         return score
