@@ -3,15 +3,15 @@ JUST DANCE CLONE - BODY-RELATIVE RECORDING UPDATE
 Files
 -----
 main.py             Tkinter interface and pose playback
-yolo.py            Camera capture, YOLO pose detection, recording
- test_pose_math.py Synthetic tests for pose normalization and smoothing
- yolo26n-pose.pt    Your Ultralytics pose model weights (not included)
+mediapipe_pose.py   Camera capture, MediaPipe full-body pose detection, recording
+pose_landmarker_full.task  MediaPipe full-body model
+test_pose_math.py   Synthetic tests for pose normalization and smoothing
 
 Setup
 -----
-1. Keep main.py, yolo.py, and yolo26n-pose.pt in the same folder.
+1. Keep main.py, mediapipe_pose.py, and pose_landmarker_full.task in the same folder.
 2. Install the Python packages if needed:
-       pip install ultralytics opencv-python pillow numpy
+       pip install mediapipe pillow numpy
    Tkinter is included with most standard Windows Python installations.
 3. Run from a terminal:
        python main.py
@@ -21,18 +21,21 @@ Controls
 1. Click Start to open the camera.
 2. Right-click inside the application to start recording.
 3. Right-click again to stop. Enter the dance name in the terminal where
-   main.py was launched. The dance is saved to SAVED_DANCES.json beside yolo.py.
+   main.py was launched. The dance is saved as
+   saved_dances/<dance_name>.json.
 4. Middle-click (press the scroll wheel) inside the application to select and
    play a saved dance. The camera does not need to be running for playback.
 
 Recording format
 ----------------
-Each frame stores up to 17 COCO body landmarks per detected person. Coordinates
-are relative to the hip midpoint and divided by the shoulder-midpoint-to-hip-
-midpoint distance. This preserves limb direction (including raised versus
-lowered arms) and visible torso lean while removing camera translation and
-uniform scale. A light temporal filter reduces landmark jitter and holds a
-joint briefly if YOLO misses it for one or two frames.
+MediaPipe Pose tracks one person with 33 body landmarks, including face, hands,
+and feet. The Full model improves landmark detail while video mode reuses
+tracking between frames. Camera input is capped at 640x480 and large frames are
+downscaled before inference to reduce latency. Coordinates are relative to the
+hip midpoint and divided by the shoulder-midpoint-to-hip-midpoint distance.
+This preserves limb direction and visible torso lean while removing camera
+translation and uniform scale. A light temporal filter reduces landmark jitter
+and holds a joint briefly through short tracking interruptions.
 
 IMPORTANT: dances saved with the old angle-only format must be recorded again.
 Unsigned 0-180 degree joint angles do not contain enough information to
