@@ -1,8 +1,22 @@
 import tkinter as tk
+import cv2
 import yolo as pe
 
+#global variables and initialization
+global master_volume
+master_volume = 1
+
+
+#helper fucntions
+def update_volume(value):
+    global master_volume
+    master_volume = int(value) / 100
+    
+def refresh_camera_selection():
+    pass    
+
 #button functions (move to separate files later)
-def main(message):
+def start(message):
     try:
         video_feed.start()
     except RuntimeError as error:
@@ -10,8 +24,36 @@ def main(message):
     else:
         message.set("Button clicked!\nVideo feed started successfully.")
 
-def settings(message):
-    message.set("Settings button clicked!")
+def close_window(window):
+    root.attributes("-disabled", False)
+    try:
+        window.destroy()
+    except:
+        pass
+
+def settings():
+    
+    #disables main window and creates settings window
+    root.attributes("-disabled", True)
+    settings_window = tk.Toplevel(root)
+    settings_window.title("Settings")
+    settings_window.geometry("800x600")
+    root.protocol("WM_DELETE_WINDOW", close_window(settings_window))
+
+    #settings window content
+    settings_window.Scale = tk.Scale(settings_window, from_=0, to=100, orient="horizontal", label="Volume", command=update_volume)
+    settings_window.Scale.set(master_volume * 100)
+    settings_window.Scale.pack(pady=20)
+    settings_window.camera_label = tk.Label(settings_window, text="Select Camera:")
+    settings_window.camera_label.pack(pady=10)
+    settings_window.camera_dropdown = tk.OptionMenu(settings_window, tk.StringVar(), *video_feed.find_available_cameras())
+    settings_window.camera_dropdown.pack(pady=10)
+    settings_window.camera_button = tk.Button(settings_window, text="Select", command=lambda: video_feed.select_camera(int(settings_window.camera_dropdown.cget("text"))))
+    settings_window.camera_button.pack(pady=10)
+    settings_window.find_cameras_button = tk.Button(settings_window, text="Refresh Camera List", command=refresh_camera_selection)
+    close_button = tk.Button(settings_window, text="Close", command=lambda: close_window(settings_window))
+    close_button.pack(pady=10)
+
     
 def exit_app():
     video_feed.stop()
@@ -21,6 +63,7 @@ def exit_app():
 
 #base window
 root = tk.Tk()
+root.attributes("-fullscreen", True)
 root.title("Just Dance Clone")
 root.geometry("1200x900")
 
@@ -60,7 +103,7 @@ messageLabel = tk.Label(content_frame, textvariable=message)
 messageLabel.pack()
 
 #start button
-start_button = tk.Button(content_frame, text="Start", font=("Origami Mommy", 30), command=lambda: main(message))
+start_button = tk.Button(content_frame, text="Start", font=("Origami Mommy", 30), command=lambda: start(message))
 start_button.pack(pady=30)
 
 #camera preview
@@ -69,7 +112,7 @@ video_display.pack(pady=10)
 video_feed = pe.PoseVideo(video_display)
 
 #settings
-settings_button = tk.Button(content_frame, text="Settings", font=("Origami Mommy", 30), command=lambda: settings(message))
+settings_button = tk.Button(content_frame, text="Settings", font=("Origami Mommy", 30), command=settings)
 settings_button.pack(pady=30)
 
 #exit

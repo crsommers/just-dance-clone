@@ -73,6 +73,22 @@ class PoseVideo:
         self.photo = None
         self.display.configure(image="")
     
+    def find_available_cameras(self):
+        available_indices = []
+        max_to_test = 3
+        for index in range(max_to_test):
+            cap = cv2.VideoCapture(index)
+            if cap.isOpened():
+                ret, _ = cap.read()
+                if ret:
+                    available_indices.append(index)
+                cap.release()        
+        return available_indices
+    
+    def select_camera(self, camera_index):
+        self.stop()
+        self.cap = cv2.VideoCapture(camera_index)
+    
     def _update(self):
         self.after_id
         if self.cap is None:
@@ -84,6 +100,7 @@ class PoseVideo:
             self.display.configure(text="Unable to read from camera.")
             return
         
+        #switch verbose to true to see terminal output of model
         results = model(frame.copy(), verbose=False)
         frame.fill(0)
         for result in results:
