@@ -7,6 +7,10 @@ import math
 from pathlib import Path
 import time
 import tkinter as tk
+from tkinter import simpledialog
+from tkinter import messagebox
+
+from matplotlib.pylab import Any
 import mediapipe_pose as pe
 from pygame import mixer
 import glob
@@ -240,7 +244,7 @@ def play_dance() -> None:
         messagebox.showerror("Invalid name", "Enter a dance name, not a file path.", parent=root)
         return
 
-    dance_path = SAVED_DANCES_PATH / f"{dance_name}.json"
+    dance_path = pe.SAVED_DANCES_PATH / f"{dance_name}.json"
     try:
         with dance_path.open("r", encoding="utf-8") as file:
             dance = json.load(file)
