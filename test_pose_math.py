@@ -203,24 +203,71 @@ class PoseMathTests(unittest.TestCase):
                 for index in range(pose_tracker.HAND_KEYPOINT_COUNT)
             ]
 
-        attached = pose_tracker._attach_hand_landmarks(
+        pose_tracker._attach_hand_landmarks(
             pose_points,
             body_points.copy(),
             body_confidence.copy(),
             [
                 make_hand(345, 65),
-                make_hand(155, 65),
+                make_hand(155, 265),
             ],
             width,
             height,
         )
 
+        hip_midpoint, torso_length = pose_tracker._pose_reference(body_points)
+        assert hip_midpoint is not None
+        expected_left_hand_wrist = [
+            round((155 - hip_midpoint[0]) / torso_length, 5),
+            round(-(265 - hip_midpoint[1]) / torso_length, 5),
+        ]
         self.assertEqual(
-            {hand_start for hand_start, _ in attached},
-            {pose_tracker.LEFT_HAND_START, pose_tracker.RIGHT_HAND_START},
+            pose_points[pose_tracker.LEFT_HAND_START],
+            expected_left_hand_wrist,
+        )
+        self.assertEqual(
+            pose_points[pose_tracker.RIGHT_HAND_START],
+            pose_points[pose_tracker.KPTS["right_wrist"]],
         )
         self.assertIsNotNone(pose_points[pose_tracker.LEFT_HAND_START + 8])
         self.assertIsNotNone(pose_points[pose_tracker.RIGHT_HAND_START + 8])
+
+    def test_hands_near_body_hold_through_occlusion_and_follow_wrist(self) -> None:
+        recorder = pose_tracker.PoseVideo(object())
+        close_pose = pose_tracker.normalize_keypoints(
+            synthetic_pose(arms_up=False),
+            self.confidence,
+        )
+        assert close_pose is not None
+
+        left_wrist = pose_tracker.KPTS["left_wrist"]
+        left_hand_start = pose_tracker.LEFT_HAND_START
+        wrist_point = close_pose[left_wrist]
+        assert wrist_point is not None
+        for index in range(pose_tracker.HAND_KEYPOINT_COUNT):
+            close_pose[left_hand_start + index] = [
+                wrist_point[0] + (index % 5) * 0.01,
+                wrist_point[1] - (index // 5) * 0.01,
+            ]
+
+        first_frame = recorder._smooth_people([close_pose])[0]
+        missing_hand = [point[:] if point is not None else None for point in close_pose]
+        missing_hand[left_wrist] = [wrist_point[0] + 0.1, wrist_point[1]]
+        for index in range(pose_tracker.HAND_KEYPOINT_COUNT):
+            missing_hand[left_hand_start + index] = None
+
+        held_frame = recorder._smooth_people([missing_hand])[0]
+        self.assertIsNotNone(held_frame[left_hand_start + 8])
+        self.assertGreater(
+            held_frame[left_hand_start + 8][0],
+            first_frame[left_hand_start + 8][0],
+        )
+        for _ in range(pose_tracker.MAX_HAND_MISSING_FRAMES - 1):
+            held_frame = recorder._smooth_people([missing_hand])[0]
+            self.assertIsNotNone(held_frame[left_hand_start + 8])
+
+        expired_frame = recorder._smooth_people([missing_hand])[0]
+        self.assertIsNone(expired_frame[left_hand_start + 8])
 
 
 if __name__ == "__main__":

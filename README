@@ -34,11 +34,12 @@ MediaPipe Pose tracks one person with 33 body landmarks. A separate hand
 landmarker finds up to two hands and attaches each 21-point hand skeleton to
 the nearest body wrist. The combined 75 landmarks are shown live, recorded, and
 replayed together. Both trackers use video mode to reuse tracking between
-frames. The main app uses MediaPipe's Tasks API for landmark indices and
-skeleton connections, avoiding the legacy `mp.solutions` namespace. Camera
-input is capped at 640x480 to reduce latency. Body and hand coordinates share
-the hip-centered, torso-normalized coordinate system; a light temporal filter
-reduces jitter and holds joints briefly through short tracking interruptions.
+frames, and hand inference is skipped when no valid body pose is present.
+Camera input is capped at 640x480 to reduce latency. Body and hand coordinates
+share the hip-centered, torso-normalized coordinate system. Hand detections are
+matched to the nearest wrist with tolerance for occluded wrist estimates, and
+the overlay holds missing hand points for up to eight frames while following
+the wrist. A light temporal filter reduces jitter through brief interruptions.
 
 Recordings from earlier pose formats must be recorded again to include
 MediaPipe body and hand landmarks.
