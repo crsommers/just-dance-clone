@@ -41,7 +41,8 @@ CONFIDENCE_THRESHOLD = 0.30
 PREPARATION_COUNTDOWN_SECONDS = 5
 SMOOTHING_ALPHA = 0.70
 MAX_MISSING_POINT_FRAMES = 2
-MAX_HAND_MISSING_FRAMES = 8
+MAX_MISSING_POSE_FRAMES = 15
+MAX_HAND_MISSING_FRAMES = 15
 HAND_WRIST_ASSOCIATION_RADIUS = 1.25
 MAX_NORMALIZED_COORDINATE = 4.5
 
@@ -235,12 +236,12 @@ def _attach_hand_landmarks(
 def compare_poses(
     target: list[list[float] | None],
     current: list[list[float] | None],
-) -> float | None:
+) -> float:
     """Return a simple 0-100 similarity score for two normalized poses.
 
     Only joints present in both poses are considered. The score is based on
     mean Euclidean landmark error in torso-length units; it is not a trained
-    dance-quality metric.
+    dance-quality metric. Returns zero when no landmark pairs are available.
     """
     errors: list[float] = []
     for target_point, current_point in zip(target, current):
@@ -254,7 +255,7 @@ def compare_poses(
             errors.append(float(np.linalg.norm(a - b)))
 
     if not errors:
-        return None
+        return 0.0
 
     mean_error = sum(errors) / len(errors)
     # One torso length of average error maps to zero; exact matches map to 100.
@@ -373,6 +374,13 @@ class PoseVideo:
         except Exception:
             pass
 
+    @property
+    def current_poses(self) -> list[list[list[float] | None]]:
+        return [
+            [point[:] if point is not None else None for point in pose]
+            for pose in self._last_smoothed_people
+        ]
+
     def find_available_cameras(self):
             available_indices = []
             max_to_test = 3
@@ -471,7 +479,7 @@ class PoseVideo:
         """Apply a light EMA and briefly hold joints through short occlusions."""
         if not poses:
             self._missing_people_frames += 1
-            if self._missing_people_frames <= MAX_MISSING_POINT_FRAMES:
+            if self._missing_people_frames <= MAX_MISSING_POSE_FRAMES:
                 return [
                     [point[:] if point is not None else None for point in pose]
                     for pose in self._last_smoothed_people

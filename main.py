@@ -12,7 +12,6 @@ from tkinter import simpledialog, messagebox, filedialog
 from typing import Any
 import mediapipe_pose as pe
 from pygame import mixer
-import glob
 import dancemath as dm
 
 SAVED_DANCES_PATH = Path.cwd()
@@ -59,10 +58,8 @@ def refresh_camera_selection(camera_dropdown, camera_selection):
         menu.add_command(label=camera_index, command=lambda index=camera_index: camera_selection.set(str(index)))
 
 def find_dances():
-    dance_files = glob.glob("*.json")
-    if not dance_files:
-        return ["none"]
-    return dance_files
+    dance_names = sorted(path.stem for path in pe.SAVED_DANCES_PATH.glob("*.json"))
+    return dance_names or ["none"]
 
 def select_file():
     file_path = filedialog.askopenfilename(
@@ -83,15 +80,20 @@ def start():
     dance_label = tk.Label(root, text="Select a Dance", font=("Origami Mommy", 48))
     dance_label.pack(pady=50)
     
-    dance_name = tk.StringVar()
-    root_dance_select = tk.OptionMenu(root, dance_name, *find_dances())
+    dance_names = find_dances()
+    dance_name = tk.StringVar(value=dance_names[0])
+    root_dance_select = tk.OptionMenu(root, dance_name, *dance_names)
     root_dance_select.pack(pady=20)
     
     audio_file_path = tk.StringVar()
     select_audio_file_button = tk.Button(root, text="Select Audio File", command=lambda: audio_file_path.set(select_file()))
     select_audio_file_button.pack(pady=20)
     
-    root_dance_button = tk.Button(root, text="Select Dance", command=lambda: play_dance(audio_file_path.get()))
+    root_dance_button = tk.Button(
+        root,
+        text="Select Dance",
+        command=lambda: play_dance(audio_file_path.get(), dance_name.get()),
+    )
     root_dance_button.pack(pady=20)
     
     root_record_button = tk.Button(
@@ -136,8 +138,11 @@ def toggle_recording_button(audio_file_path) -> None:
         return
 
     video_feed.toggle_recording()
-    mixer.music.load(audio_file_path)
-    root.after(5000, lambda: mixer.music.play(loops=0))
+    if audio_file_path:
+        mixer.music.load(audio_file_path)
+        root.after(5000, lambda: mixer.music.play(loops=0))
+    else:
+        mixer.music.stop()
     if video_feed.recording_countdown_end is not None:
         record_button.configure(text="Stop Recording")
     else:
@@ -334,9 +339,15 @@ def _draw_person(
         )
 
 
-def play_dance(audio_file: str) -> None:
+def play_dance(
+    audio_file: str | None = None,
+    selected_dance: str | None = None,
+) -> None:
     """Prompt for a saved dance and replay its recorded body-relative pose."""
-    dance_name = simpledialog.askstring(
+    if selected_dance == "none":
+        messagebox.showinfo("No dances", "Record a dance before selecting one.", parent=root)
+        return
+    dance_name = selected_dance or simpledialog.askstring(
         "Play Dance",
         "Enter the name of the dance:",
         parent=root,
@@ -344,6 +355,11 @@ def play_dance(audio_file: str) -> None:
     if not dance_name:
         return
 
+    dance_name = dance_name.strip()
+    if dance_name.lower().endswith(".json"):
+        dance_name = dance_name[:-5]
+    if not dance_name:
+        return
     if Path(dance_name).name != dance_name:
         messagebox.showerror("Invalid name", "Enter a dance name, not a file path.", parent=root)
         return
@@ -374,11 +390,11 @@ def play_dance(audio_file: str) -> None:
         return
 
     try:
-        target_dance = dm.Dance(dance_name)
+        target_dance = dm.Dance(dance_name, dance_data=dance)
     except (FileNotFoundError, OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
         messagebox.showerror(
             "Unable to load target dance",
-            f"Could not load '{dance_name}' from the dances folder: {error}",
+            f"Could not prepare '{dance_name}' for playback: {error}",
             parent=root,
         )
         return
@@ -394,6 +410,16 @@ def play_dance(audio_file: str) -> None:
 
     playback_canvas = tk.Canvas(playback_window, bg="black", highlightthickness=0)
     playback_canvas.pack(fill="both", expand=True)
+
+    live_display = tk.Label(playback_window, background="black", anchor="center")
+    live_display.place(relx=1.0, rely=0.0, anchor="ne", width=320, height=240)
+    live_feed = pe.PoseVideo(live_display)
+    try:
+        live_feed.start()
+    except RuntimeError as error:
+        playback_window.destroy()
+        messagebox.showerror("Unable to start camera", str(error), parent=root)
+        return
 
     frame_durations: list[int] = []
     frame_end_times: list[int] = []
@@ -417,7 +443,10 @@ def play_dance(audio_file: str) -> None:
     scored_frames = 0
     playback_started_at: float | None = None
     
-    mixer.music.load(audio_file)
+    if audio_file:
+        mixer.music.load(audio_file)
+    else:
+        mixer.music.stop()
     
     
     def animate() -> None:
@@ -443,12 +472,30 @@ def play_dance(audio_file: str) -> None:
                 return
         
             countdown_end = None
-            mixer.music.play()
+            if audio_file:
+                mixer.music.play()
             playback_started_at = time.perf_counter()
 
         playback_canvas.delete("all")
+        if playback_started_at is None:
+            playback_started_at = time.perf_counter()
         elapsed_ms = int((time.perf_counter() - playback_started_at) * 1000)
-        playback_time = elapsed_ms % playback_duration_ms
+        if elapsed_ms >= playback_duration_ms:
+            playback_canvas.delete("all")
+            playback_canvas.create_text(
+                max(1, playback_canvas.winfo_width()) / 2,
+                max(1, playback_canvas.winfo_height()) / 2,
+                text=f"Dance complete!\nScore: {score.value}%",
+                fill="white",
+                font=("Arial", 36),
+                justify="center",
+            )
+            live_feed.stop()
+            mixer.music.stop()
+            animation_id = None
+            return
+
+        playback_time = elapsed_ms
         frame_index = bisect_right(frame_end_times, playback_time)
         frame_index = min(frame_index, len(frames) - 1)
         frame_start = frame_end_times[frame_index] - frame_durations[frame_index]
@@ -466,7 +513,7 @@ def play_dance(audio_file: str) -> None:
         people = frame_data.get("people", [])
         if not isinstance(people, list):
             people = []
-        next_frame = frames[(frame_index + 1) % len(frames)]
+        next_frame = frames[frame_index + 1] if frame_index + 1 < len(frames) else None
         next_people = next_frame.get("people", []) if isinstance(next_frame, dict) else []
         if not isinstance(next_people, list):
             next_people = []
@@ -496,15 +543,6 @@ def play_dance(audio_file: str) -> None:
                     else current
                     for current, following in zip(points, next_points)
                 ]
-            if playback_started_at is not None:
-                if elapsed_ms < target_dance.duration:
-                    error = target_dance.difference_at_time(elapsed_ms, points)
-                    if error is not None:
-                        score_total += dm.Dance.get_dance_score_from_error(error, difficulty=1.0)
-                        scored_frames += 1
-                        score.value = round(
-                            max(0.0, min(1.0, score_total / scored_frames)) * 100
-                        )
             _draw_person(
                 playback_canvas,
                 points,
@@ -513,6 +551,25 @@ def play_dance(audio_file: str) -> None:
                 unit,
             )
             drew_person = True
+
+        if elapsed_ms < target_dance.duration:
+            live_poses = live_feed.current_poses
+            current_pose = live_poses[0] if live_poses else []
+            error = target_dance.difference_at_time(elapsed_ms, current_pose)
+            frame_score = (
+                0.0
+                if error is None
+                else max(
+                    0.0,
+                    min(
+                        1.0,
+                        dm.Dance.get_dance_score_from_error(error, difficulty=1.0),
+                    ),
+                )
+            )
+            score_total += frame_score
+            scored_frames += 1
+            score.value = round(score_total / scored_frames * 100)
 
         if not drew_person:
             playback_canvas.create_text(
@@ -543,6 +600,8 @@ def play_dance(audio_file: str) -> None:
             except tk.TclError:
                 pass
             animation_id = None
+        live_feed.stop()
+        mixer.music.stop()
         if playback_window.winfo_exists():
             playback_window.destroy()
 

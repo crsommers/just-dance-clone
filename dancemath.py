@@ -44,8 +44,14 @@ class Dance:
             if not isinstance(frame, dict):
                 raise ValueError(f"Frame {frame_index + 1} in dance '{name}' is malformed.")
             people = frame.get('people', [])
-            if not isinstance(people, list) or not people:
-                raise ValueError(f"Couldn't get person 1 in dance '{name}'")
+            if not isinstance(people, list):
+                raise ValueError(f"Frame {frame_index + 1} in dance '{name}' has malformed people data.")
+            if not people:
+                keypoints = []
+            else:
+                keypoints = people[0].get('keypoints') if isinstance(people[0], dict) else None
+                if not isinstance(keypoints, list) or not keypoints:
+                    raise ValueError(f"Frame {frame_index + 1} in dance '{name}' has no keypoints.")
 
             duration = frame.get('duration_ms')
             if (
@@ -55,9 +61,6 @@ class Dance:
                 or duration <= 0
             ):
                 raise ValueError(f"Frame {frame_index + 1} in dance '{name}' has an invalid duration.")
-            keypoints = people[0].get('keypoints') if isinstance(people[0], dict) else None
-            if not isinstance(keypoints, list) or not keypoints:
-                raise ValueError(f"Frame {frame_index + 1} in dance '{name}' has no keypoints.")
 
             total_time_passed += int(duration)
             # self.frames.append({'keypoints': keypoints, 'duration': int(duration)})
@@ -94,24 +97,26 @@ class Dance:
 
         frame_index = bisect_right(self.frame_end_times, time)
         current_keypoints = self.absolute_fames[frame_index]['keypoints']
-        if frame_index > 0:
+        if frame_index > 0 and current_keypoints:
             previous_frame = self.absolute_fames[frame_index - 1]
             current_frame = self.absolute_fames[frame_index]
-            elapsed = time - previous_frame['duration']
-            frame_duration = current_frame['duration'] - previous_frame['duration']
-            t = elapsed / frame_duration
-            interpolated_keypoints = []
-            for previous, current in zip(previous_frame['keypoints'], current_keypoints):
-                previous_xy = self._xy(previous)
-                current_xy = self._xy(current)
-                if previous_xy is None or current_xy is None:
-                    interpolated_keypoints.append(None)
-                else:
-                    interpolated_keypoints.append([
-                        lerp(previous_xy[0], current_xy[0], t),
-                        lerp(previous_xy[1], current_xy[1], t),
-                    ])
-            current_keypoints = interpolated_keypoints
+            previous_keypoints = previous_frame['keypoints']
+            if previous_keypoints:
+                elapsed = time - previous_frame['duration']
+                frame_duration = current_frame['duration'] - previous_frame['duration']
+                t = elapsed / frame_duration
+                interpolated_keypoints = []
+                for previous, current in zip(previous_keypoints, current_keypoints):
+                    previous_xy = self._xy(previous)
+                    current_xy = self._xy(current)
+                    if previous_xy is None or current_xy is None:
+                        interpolated_keypoints.append(None)
+                    else:
+                        interpolated_keypoints.append([
+                            lerp(previous_xy[0], current_xy[0], t),
+                            lerp(previous_xy[1], current_xy[1], t),
+                        ])
+                current_keypoints = interpolated_keypoints
 
         distances = []
         for target_point, actual_point in zip(current_keypoints, other_pose):
