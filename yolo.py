@@ -84,7 +84,7 @@ class PoseVideo:
             self.display.configure(text="Unable to read from camera.")
             return
         
-        results = model(frame.copy())
+        results = model(frame.copy(), verbose=False)
         frame.fill(0)
         for result in results:
             if result.keypoints is not None:
