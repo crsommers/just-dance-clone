@@ -36,10 +36,16 @@ SMOOTHING_ALPHA = 0.70
 MAX_MISSING_POINT_FRAMES = 2
 MAX_NORMALIZED_COORDINATE = 4.5
 
-mp_pose = mp.solutions.pose
 mp_vision = mp.tasks.vision
-KPTS = {landmark.name.lower(): landmark.value for landmark in mp_pose.PoseLandmark}
-CONNECTIONS = tuple((int(start), int(end)) for start, end in mp_pose.POSE_CONNECTIONS)
+mp_pose_landmarks = mp_vision.PoseLandmark
+KPTS = {
+    landmark.name.lower(): landmark.value
+    for landmark in mp_pose_landmarks
+}
+CONNECTIONS = tuple(
+    (int(connection.start), int(connection.end))
+    for connection in mp_vision.PoseLandmarksConnections.POSE_LANDMARKS
+)
 
 
 def normalize_keypoints(
