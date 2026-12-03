@@ -1,4 +1,5 @@
 import json
+from math import log
 
 def lerp(a, b, t):
     """Linearly interpolate between a and b by t."""
@@ -14,6 +15,8 @@ def smoothstep(edge0, edge1, x):
     return t * t * (3.0 - 2.0 * t)
 
 class Dance:
+    SCORE_NORM_FACTOR = log(5.5)
+
     def __init__(self, name: str = ''):
         self.name = name
 
@@ -103,3 +106,14 @@ class Dance:
 
             return total_difference
 
+    @staticmethod
+    def get_dance_score_from_error(error: float, difficulty: float) -> float:
+        """Convert an error value to a dance score based on difficulty. Output ranges between -0.25 and 1.0."""
+        if error < 0:
+            raise ValueError("Error must be non-negative.")
+        if difficulty <= 0:
+            raise ValueError("Difficulty must be positive.")
+
+        # Example scoring function: score decreases with error and increases with difficulty
+        score = max(-.25, log(6.5 - difficulty - abs(error))) / __class__.SCORE_NORM_FACTOR
+        return score
