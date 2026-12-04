@@ -58,7 +58,7 @@ def main():
                 print("Failed to capture image after 5 attempts.")
                 break
 
-#flip the image for a mirror view and process it
+            #flip the image for a mirror view and process it
             img = cv2.flip(img, 1)
             h, w, c = img.shape
             rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)

@@ -1,4 +1,4 @@
-"""Tkinter interface and playback for body-relative dance recordings."""
+"""Tkinter interface and playback for body-relative dance recordings"""
 
 from __future__ import annotations
 
@@ -16,31 +16,30 @@ import dancemath as dm
 
 SAVED_DANCES_PATH = Path.cwd()
 
-#global variables and initialization
+# Global application state and initialization.
 global master_volume
 master_volume = 1.0
-
+record_button: tk.Button | None = None
 
 
 class Score:
     value: int = 0
 
-record_button: tk.Button | None = None
 
-
-#helper functions
+# Small reusable UI and audio helpers.
 def update_volume(value):
+    """Update the music volume from a settings-slider percentage."""
     global master_volume
     master_volume = int(value) / 100
     mixer.music.set_volume(master_volume)
-    
 
 def play_audio(file_path):
+    """Load and play an audio file once."""
     mixer.music.load(file_path)
     mixer.music.play()
     
-    
 def refresh_camera_selection(camera_dropdown, camera_selection):
+    """Refresh the settings-camera menu with currently available devices."""
     video_feed.stop()
     available_cameras = video_feed.find_available_cameras()
 
@@ -58,10 +57,12 @@ def refresh_camera_selection(camera_dropdown, camera_selection):
         menu.add_command(label=camera_index, command=lambda index=camera_index: camera_selection.set(str(index)))
 
 def find_dances():
+    """Return saved dance names, or ``["none"]`` when none are available."""
     dance_names = sorted(path.stem for path in pe.SAVED_DANCES_PATH.glob("*.json"))
     return dance_names or ["none"]
 
 def select_file():
+    """Open a file dialog and return the selected audio path, or an empty string."""
     file_path = filedialog.askopenfilename(
         title="Select a file",
         initialdir="/",
@@ -69,8 +70,10 @@ def select_file():
     )
     return file_path
 
-#button functions
+
+# Navigation and recording screen callbacks.
 def start():
+    """Replace the menu with dance-selection and recording controls."""
     global record_button
     record_button = None
     video_feed.stop()
@@ -136,6 +139,7 @@ def ask_dance_name() -> str | None:
         "Enter a name for this dance:",
         parent=root,
     )
+
     if dance_name is None:
         return None
     dance_name = dance_name.strip()
@@ -145,10 +149,12 @@ def ask_dance_name() -> str | None:
     if Path(dance_name).name != dance_name:
         messagebox.showerror("Invalid name", "Enter a dance name, not a file path.", parent=root)
         return None
+    
     return dance_name
 
 
 def toggle_recording_button(audio_file_path) -> None:
+    """Start or stop recording and optionally schedule the selected audio."""
     if record_button is None:
         return
 
@@ -173,6 +179,7 @@ def toggle_recording_button(audio_file_path) -> None:
 
 
 def show_recording_screen(audio_file_path):
+    """Display the live camera and controls used to create a saved dance."""
     global video_feed
     global record_button
     record_button = None
@@ -206,6 +213,7 @@ def show_recording_screen(audio_file_path):
 
 
 def close_window(window):
+    """Close a secondary window and re-enable the main application window."""
     root.attributes("-disabled", False)
     try:
         window.destroy()
@@ -213,6 +221,7 @@ def close_window(window):
         pass
 
 def back_to_main():
+    """Stop camera activity and restore the initial main-menu widgets."""
     global video_feed
     global record_button
     record_button = None
@@ -241,6 +250,7 @@ def back_to_main():
     exit_button.pack(pady=30)
 
 def settings():
+    """Open the volume and camera-selection settings window."""
     
     #disables main window and creates settings window
     root.attributes("-disabled", True)
@@ -287,6 +297,7 @@ def settings():
 
     
 def exit_app():
+    """Stop media/camera resources and terminate the Tkinter application."""
     video_feed.stop()
     root.destroy()
 
@@ -458,9 +469,7 @@ def play_dance(
 
     animation_id: str | None = None
     closed = False
-    countdown_end = (
-        time.perf_counter() + pe.PREPARATION_COUNTDOWN_SECONDS
-    )
+    countdown_end = (time.perf_counter() + pe.PREPARATION_COUNTDOWN_SECONDS)
     score = Score()
     score_total = 0.0
     scored_frames = 0
@@ -473,6 +482,7 @@ def play_dance(
     
     
     def animate() -> None:
+        """Advance countdown, playback, pose rendering, and live score updates."""
         nonlocal animation_id, countdown_end
         nonlocal playback_started_at, score_total, scored_frames
         if closed or not playback_window.winfo_exists():
@@ -619,6 +629,7 @@ def play_dance(
         animation_id = playback_window.after(33, animate)
 
     def close_playback() -> None:
+        """Cancel animation callbacks and release playback-window resources."""
         nonlocal animation_id, closed
         closed = True
         if animation_id is not None:
@@ -663,14 +674,17 @@ content_window = canvas.create_window((0, 0), window=content_frame, anchor="nw")
 
 
 def update_scroll_region(event: tk.Event) -> None:
+    """Expand the canvas scroll region when the content frame changes size."""
     canvas.configure(scrollregion=canvas.bbox("all"))
 
 
 def resize_content(event: tk.Event) -> None:
+    """Keep the embedded content frame as wide as the visible canvas."""
     canvas.itemconfig(content_window, width=event.width)
 
 
 def scroll_with_mousewheel(event: tk.Event) -> None:
+    """Translate a platform mouse-wheel event into canvas scroll units."""
     units = int(-event.delta / 120)
     if units == 0 and event.delta != 0:
         units = -1 if event.delta > 0 else 1
