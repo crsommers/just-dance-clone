@@ -1,5 +1,13 @@
 JUST DANCE CLONE - BODY-RELATIVE RECORDING UPDATE
 
+Overview
+--------
+This application provides a Tkinter menu for recording and replaying dances.
+During recording, it uses MediaPipe pose and hand landmarks, normalized relative
+to the dancer's torso, and saves frames as JSON. During playback, it draws the
+saved pose on screen beside a live camera view and compares the player's pose
+against the target pose with dancemath.
+
 Files
 -----
 main.py             Tkinter interface and pose playback
@@ -30,6 +38,21 @@ Controls
 
 Recording also has a visible five-second countdown before capture begins.
 
+Application flow
+----------------
+- `back_to_main()` initializes the main menu and creates a stopped PoseVideo.
+- `start()` replaces the menu with dance and audio-selection controls.
+- `show_recording_screen()` starts the live camera and exposes the recording button.
+- `toggle_recording_button()` starts/stops capture and can play a selected audio file.
+- `play_dance()` validates the saved JSON, creates the playback window, and runs the
+  countdown and animation loop.
+- `_valid_person_points()` validates saved landmarks before `_draw_person()` renders
+  them on the Tkinter canvas.
+
+Audio and camera settings are available from the Settings window. The volume
+slider controls pygame music volume, and the camera dropdown selects the device
+used by future camera sessions.
+
 Recording format
 ----------------
 MediaPipe Pose tracks one person with 33 body landmarks. A separate hand
@@ -45,8 +68,3 @@ the wrist. A light temporal filter reduces jitter through brief interruptions.
 
 Recordings from earlier pose formats must be recorded again to include
 MediaPipe body and hand landmarks.
-
-Validation
-----------
-Run the synthetic tests without a camera or model weights:
-       python -m unittest test_pose_math
